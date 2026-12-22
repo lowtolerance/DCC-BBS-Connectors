@@ -1,0 +1,124 @@
+import { createKeyDecoder } from './vendor/taf/term/decoder.js';
+import { makeCaps } from './vendor/taf/term/caps.js';
+import { Screen } from './vendor/taf/term/screen.js';
+import { key } from './wire/protocol.js';
+
+// The board already negotiated Telnet. Ignore further option traffic, handle
+// split IAC/subnegotiations, and pass an escaped FF through exactly once.
+export function telnetReader(read,resize) {
+  let state='data', sub=[];
+  return bytes=>{
+    const out=[];
+    for (const b of bytes) {
+      switch (state) {
+        case 'data':
+          if (b===255) state='iac'; else out.push(b);
+          break;
+        case 'iac':
+          state='data';
+          if (b===255) out.push(b);
+          else if (b===250) {state='sub';sub=[];}
+          else if (b>=251 && b<=254) state='option';
+          break;
+        case 'option': state='data'; break;
+        case 'sub':
+          if (b===255) state='end';
+          else if (sub.length<6) sub.push(b);
+          break;
+        case 'end':
+          if (b===240) {
+            if (sub.length===5 && sub[0]===31) resize(sub[1]*256+sub[2],sub[3]*256+sub[4]);
+            state='data';
+          } else {
+            if (sub.length<6) sub.push(b);
+            state='sub';
+          }
+      }
+    }
+    if (out.length) read(Buffer.from(out));
+  };
+}
+
+export function escapeIAC(bytes) {
+  if (!bytes.includes(255)) return bytes;
+  const encoded=[];
+  for (const b of bytes) {encoded.push(b); if (b===255) encoded.push(b);}
+  return Buffer.from(encoded);
+}
+
+export const reset=Buffer.from('\x1b[0m\x1b[?25h\x1b[2J\x1b[H');
+
+export function terminal(input,output,drop,config,{telnet=false,signal,deadline=Date.now()+drop.seconds*1000}={}) {
+  const caps=makeCaps(config.encoding==='utf8'?'modern':'ansi');
+  const screen=new Screen(drop.cols,drop.rows);
+  const keys=[];
+  let wait,closed=false,cols=drop.cols,rows=drop.rows;
+  const wake=()=>wait?.();
+  const stop=()=>{closed=true; wake();};
+  const resize=(w,h)=>{
+    if (!w || !h) return;
+    if (w<80 || h<24) return stop();
+    cols=Math.min(config.cols,w);
+    rows=Math.min(config.rows,h);
+    wake();
+  };
+  const decoder=createKeyDecoder(k=>{
+    if (k.ctrl && k.name==='c') return stop();
+    if (k.ctrl || closed) return;
+    try {
+      const normalized=key(k.name==='char'?{name:k.name,ch:k.ch}:{name:k.name});
+      if (keys.length>=48) return stop();
+      keys.push(normalized);
+      wake();
+    } catch { /* Unsupported keys never cross the wire. */ }
+  },{encoding:config.encoding,escapeMs:95});
+  const receive=telnet ? telnetReader(decoder.write,resize) : decoder.write;
+  const ttySize=()=>resize(output.columns,output.rows);
+  const wasRaw=input.isRaw;
+  if (input.isTTY) input.setRawMode(true);
+  if (output.isTTY) {output.on('resize',ttySize);ttySize();}
+  input.on('error',stop).on('end',stop).on('close',stop).on('data',receive);
+  output.on('error',stop).on('close',stop);
+  signal?.addEventListener('abort',stop);
+  const active=()=>!signal?.aborted && !closed && Date.now()<deadline;
+  async function send(data) {
+    if (!data.length || output.destroyed || output.writableEnded) return;
+    await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>{stop();reject(Error('slow terminal'));},5000);
+      output.write(telnet?escapeIAC(data):data,err=>{
+        clearTimeout(timer);
+        if (err) reject(err); else resolve();
+      });
+    });
+  }
+  return {
+    active, get cols(){return cols;}, get rows(){return rows;},
+    async next(ms) {
+      if (!keys.length && active()) await new Promise(resolve=>{
+        const timer=setTimeout(done,Math.min(ms,Math.max(0,deadline-Date.now())));
+        function done() {clearTimeout(timer);wait=null;resolve();}
+        wait=done;
+      });
+      return keys.shift();
+    },
+    async paint(grid,full) {
+      if (screen.cols!==grid.cols || screen.rows!==grid.rows) screen.resize(grid.cols,grid.rows);
+      if (full) screen.invalidate();
+      screen.restore(grid);
+      screen.cursor={...grid.cursor};
+      await send(caps.encode(screen.render(caps)));
+    },
+    async close() {
+      stop();
+      decoder.reset();
+      input.pause();
+      input.off('data',receive).off('end',stop).off('close',stop);
+      output.off('resize',ttySize);
+      signal?.removeEventListener('abort',stop);
+      if (input.isTTY && !input.destroyed) input.setRawMode(!!wasRaw);
+      try { await send(reset); } catch { /* Caller already gone. */ }
+      input.off('error',stop);
+      output.off('close',stop).off('error',stop);
+    },
+  };
+}

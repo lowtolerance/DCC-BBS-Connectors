@@ -1,0 +1,219 @@
+// Cell-grid screen with a diffing renderer.
+// Apps draw into the back buffer; render() emits only what changed since the
+// last frame, using the cheapest escapes the client's capability profile allows.
+
+import { setCell } from './cell.js';
+import { sgr, sameColor, colorSgr } from './caps.js';
+import { charWidth, strWidth } from './width.js';
+
+export const DEFAULT = -1;
+export const BOLD = 1, DIM = 2, ITALIC = 4, UNDERLINE = 8, BLINK = 16, REVERSE = 32;
+
+export const rgb = (r, g, b) => 0x1000000 | ((r & 255) << 16) | ((g & 255) << 8) | (b & 255);
+export const hex = (s) => {
+  const n = parseInt(s.replace('#', ''), 16);
+  return rgb(n >> 16, (n >> 8) & 255, n & 255);
+};
+export const isRGB = (c) => c >= 0x1000000;
+export const lerpColor = (a, b, t) => {
+  const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+  const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+  return rgb(ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t);
+};
+
+export class Screen {
+  constructor(cols = 80, rows = 25) {
+    this.resize(cols, rows);
+  }
+
+  resize(cols, rows) {
+    this.cols = Math.max(1, cols | 0);
+    this.rows = Math.max(1, rows | 0);
+    const n = this.cols * this.rows;
+    // back buffer (what apps draw)
+    this.ch = new Array(n).fill(' ');
+    this.fg = new Int32Array(n).fill(DEFAULT);
+    this.bg = new Int32Array(n).fill(DEFAULT);
+    this.at = new Uint8Array(n);
+    // front buffer (what the client currently shows)
+    this.pch = new Array(n).fill(null);
+    this.pfg = new Int32Array(n);
+    this.pbg = new Int32Array(n);
+    this.pat = new Uint8Array(n);
+    this.needsClear = true;
+    this.cursor = { x: 0, y: 0, visible: false };
+  }
+
+  /** Copy of the back buffer, to put a screen back after an interruption. */
+  snapshot() {
+    return { cols: this.cols, rows: this.rows, ch: [...this.ch], fg: this.fg.slice(), bg: this.bg.slice(), at: this.at.slice() };
+  }
+  restore(s) {
+    if (s.cols !== this.cols || s.rows !== this.rows) return; // resized meanwhile: the app redraws anyway
+    this.ch = [...s.ch]; this.fg.set(s.fg); this.bg.set(s.bg); this.at.set(s.at);
+  }
+
+  /** Force the next render to repaint everything (e.g. after a door returns). */
+  invalidate() {
+    this.needsClear = true;
+  }
+
+  clear(style = {}) {
+    this.fill(0, 0, this.cols, this.rows, ' ', style);
+  }
+
+  set(x, y, ch, fg = DEFAULT, bg = DEFAULT, at = 0) {
+    if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return;
+    setCell(this, x, y, ch, fg, bg, at);
+  }
+
+  get(x, y) {
+    const i = y * this.cols + x;
+    return { ch: this.ch[i], fg: this.fg[i], bg: this.bg[i], at: this.at[i] };
+  }
+
+  /** Write a string. style: {fg, bg, at}. fg may be a function (col index) => color for gradients. Returns x after the text. */
+  put(x, y, text, style = {}) {
+    const { fg = DEFAULT, bg = DEFAULT, at = 0 } = style;
+    let i = 0, col = x;
+    for (const ch of String(text)) {
+      const w = charWidth(ch);
+      if (w === 0) continue; // combining marks, ZWJ, variation selectors
+      const f = typeof fg === 'function' ? fg(i, col) : fg;
+      const b = typeof bg === 'function' ? bg(i, col) : bg;
+      if (w === 2 && col === -1) this.set(0, y, ' ', f, b, at);
+      else this.set(col, y, ch, f, b, at);
+      col += w;
+      i++;
+    }
+    return col;
+  }
+
+  /** Centered text on row y. */
+  center(y, text, style = {}, x0 = 0, w = this.cols) {
+    return this.put(x0 + Math.floor((w - strWidth(text)) / 2), y, text, style);
+  }
+
+  fill(x, y, w, h, ch = ' ', style = {}) {
+    const { fg = DEFAULT, bg = DEFAULT, at = 0 } = style;
+    const step = charWidth(ch) === 2 ? 2 : 1;
+    for (let yy = y; yy < y + h; yy++)
+      for (let xx = x; xx < x + w; xx += step) {
+        if (step === 2 && xx === -1 && xx+1 < x+w) this.set(0, yy, ' ', fg, bg, at);
+        else this.set(xx, yy, xx+step > x+w ? ' ' : ch, fg, bg, at);
+      }
+  }
+
+  /** Box with optional title. kind: 'single' | 'double' | 'round' | 'heavy'. */
+  box(x, y, w, h, style = {}, { kind = this.boxKindOf?.() ?? 'round', title = '', titleStyle = style, fillInside = true } = {}) {
+    const B = BORDERS[kind] || BORDERS.single;
+    if (fillInside) this.fill(x + 1, y + 1, w - 2, h - 2, ' ', { bg: style.bg });
+    this.set(x, y, B[0], style.fg, style.bg, style.at);
+    this.set(x + w - 1, y, B[2], style.fg, style.bg, style.at);
+    this.set(x, y + h - 1, B[5], style.fg, style.bg, style.at);
+    this.set(x + w - 1, y + h - 1, B[7], style.fg, style.bg, style.at);
+    for (let i = 1; i < w - 1; i++) {
+      this.set(x + i, y, B[1], style.fg, style.bg, style.at);
+      this.set(x + i, y + h - 1, B[6], style.fg, style.bg, style.at);
+    }
+    for (let j = 1; j < h - 1; j++) {
+      this.set(x, y + j, B[3], style.fg, style.bg, style.at);
+      this.set(x + w - 1, y + j, B[4], style.fg, style.bg, style.at);
+    }
+    if (title) this.put(x + 2, y, ` ${title} `, titleStyle);
+  }
+
+  showCursor(x, y) {
+    this.cursor = { x, y, visible: true };
+  }
+  hideCursor() {
+    this.cursor.visible = false;
+  }
+
+  /** Diff back buffer against front buffer and return the escape string. */
+  render(caps) {
+    let out = '\x1b[?25l';
+    const { cols, rows } = this;
+    if (this.needsClear) {
+      out += '\x1b[0m\x1b[2J';
+      this.pch.fill(' ');
+      this.pfg.fill(DEFAULT);
+      this.pbg.fill(DEFAULT);
+      this.pat.fill(0);
+      this.needsClear = false;
+      this.sentCursor = null;
+    }
+    let cx = -1, cy = -1; // known cursor position (-1 = unknown)
+    let sFg = null, sBg = null, sAt = null; // last emitted style (null = unknown)
+    // Truecolor cells that moved by only a few levels since they were last sent stay as sent:
+    // invisible at animation speed, and most of what a glow or twinkle would otherwise resend.
+    const tol = caps.color === 'truecolor' ? (this.tolerance ?? 0) : 0;
+    const utf8 = caps.encoding === 'utf8';
+    const boldBright = !!caps.boldBright;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const i = y * cols + x;
+        if (
+          this.ch[i] === this.pch[i] &&
+          this.at[i] === this.pat[i] &&
+          (this.fg[i] === this.pfg[i] || sameColor(this.fg[i], this.pfg[i], caps, tol) || (this.ch[i] === ' ' && !(this.at[i] & 40))) &&
+          (this.bg[i] === this.pbg[i] || sameColor(this.bg[i], this.pbg[i], caps, tol))
+        ) continue;
+        // Writing the bottom-right cell scrolls some classic terminals.
+        if (caps.avoidLastCell && x === cols - 1 && y === rows - 1) continue;
+        if (this.ch[i] === '' && utf8) {
+          // right half of a wide char: the terminal fills it when the left half is drawn
+          this.pch[i] = ''; this.pfg[i] = this.fg[i]; this.pbg[i] = this.bg[i]; this.pat[i] = this.at[i];
+          continue;
+        }
+        if (cx !== x || cy !== y) {
+          // a short hop along the same row is cheaper as "cursor forward"
+          out += cy === y && cx >= 0 && x > cx ? (x - cx === 1 ? '\x1b[C' : `\x1b[${x - cx}C`) : `\x1b[${y + 1};${x + 1}H`;
+        }
+        const fg = this.fg[i], bg = this.bg[i], at = this.at[i];
+        if (at !== sAt || sFg === null || (boldBright && !sameColor(fg, sFg, caps))) {
+          // attributes changed (or bold-is-bright, where a color change can mean a bold change): full reset
+          out += sgr(fg, bg, at, caps);
+          sFg = fg; sBg = bg; sAt = at;
+        } else {
+          const parts = [];
+          if (!sameColor(fg, sFg, caps)) { parts.push(colorSgr(fg, false, caps)); sFg = fg; }
+          if (!sameColor(bg, sBg, caps)) { parts.push(colorSgr(bg, true, caps)); sBg = bg; }
+          if (parts.length) out += `\x1b[${parts.join(';')}m`;
+        }
+        const glyph = this.ch[i];
+        // classic clients have no wide glyphs: '?' + a space keeps the grid aligned
+        out += glyph === '' ? ' ' : glyph;
+        this.pch[i] = glyph;
+        this.pfg[i] = fg;
+        this.pbg[i] = bg;
+        this.pat[i] = at;
+        cx = x + (utf8 && glyph !== '' && charWidth(glyph) === 2 ? 2 : 1);
+        if (utf8 && cx === x + 2 && x + 1 < cols) {
+          // we just painted the continuation cell too; keep the front buffer in sync
+          const j = i + 1;
+          this.pch[j] = this.ch[j]; this.pfg[j] = this.fg[j]; this.pbg[j] = this.bg[j]; this.pat[j] = this.at[j];
+        }
+        cy = y;
+        if (cx >= cols) cx = -1;
+      }
+    }
+    // nothing changed and the cursor is where it was: send nothing at all (an idle animation tick)
+    const cursorKey = this.cursor.visible ? `${this.cursor.x},${this.cursor.y}` : '-';
+    if (out === '\x1b[?25l' && cursorKey === this.sentCursor) return '';
+    this.sentCursor = cursorKey;
+    out += '\x1b[0m';
+    if (this.cursor.visible) out += `\x1b[${this.cursor.y + 1};${this.cursor.x + 1}H\x1b[?25h`;
+    return out;
+  }
+}
+
+// [tl, top, tr, left, right, bl, bottom, br]
+const BORDERS = {
+  single: ['┌', '─', '┐', '│', '│', '└', '─', '┘'],
+  double: ['╔', '═', '╗', '║', '║', '╚', '═', '╝'],
+  round: ['╭', '─', '╮', '│', '│', '╰', '─', '╯'],
+  // newschool: a half-block frame, ▄ along the top, ▀ along the bottom, half bars down the sides
+  block: ['▄', '▄', '▄', '▐', '▌', '▀', '▀', '▀'],
+  heavy: ['┏', '━', '┓', '┃', '┃', '┗', '━', '┛'],
+};

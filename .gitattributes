@@ -1,0 +1,5 @@
+* text=auto eol=lf
+/examples/** -text -diff
+/DCC.COM binary
+/DCCWIN.EXE binary
+/vendor/taf/** linguist-vendored

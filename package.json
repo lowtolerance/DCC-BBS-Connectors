@@ -1,0 +1,15 @@
+{
+  "name": "dcc-bbs-connectors",
+  "description": "BBS doors for Dungeon Caller Crawl using DOS FOSSIL, DOOR32 sockets or redirected terminal I/O",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test",
+    "profiles": "node dcc.mjs profiles",
+    "build:native": "node scripts/build-native.mjs",
+    "verify:native": "node scripts/build-native.mjs --verify"
+  }
+}
