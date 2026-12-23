@@ -1,5 +1,8 @@
 // Turn raw terminal input into key events: {name, ch?, ctrl?}
 
+// SyncTERM's ANSI key map uses single CSI finals for these navigation keys.
+// Do not apply these aliases to SS3 or parameterized sequences.
+const SYNCTERM = { V:'pageup', U:'pagedown', K:'end', '@':'insert' };
 const CSI = {
   Z: 'backtab', A: 'up', B: 'down', C: 'right', D: 'left', H: 'home', F: 'end',
   '1~': 'home', '2~': 'insert', '3~': 'delete', '4~': 'end', '5~': 'pageup', '6~': 'pagedown',
@@ -26,7 +29,7 @@ export function parseKeys(str) {
         if (j < str.length && str[j] === '~') j++;
         else if (j < str.length) j++;
         const body = str.slice(i + 2, j);
-        const name = CSI[body] || CSI[body.replace(/^1;\d+/, '')] || null;
+        const name = (next === '[' && SYNCTERM[body]) || CSI[body] || CSI[body.replace(/^1;\d+/, '')];
         keys.push(name ? { name } : { name: 'unknown', seq: str.slice(i, j) });
         i = j;
         continue;

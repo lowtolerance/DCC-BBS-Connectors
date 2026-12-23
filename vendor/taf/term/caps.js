@@ -12,8 +12,10 @@ export const PROFILES = {
   ansi: { name: 'ansi', encoding: 'cp437', color: 16, boldBright: true, avoidLastCell: true },
 };
 
-export function makeCaps(base, overrides = {}) {
-  const caps = { ...PROFILES[base] || PROFILES.ansi, ...overrides };
+export function makeCaps(base = 'ansi', overrides = {}) {
+  if (typeof base !== 'string' || !Object.hasOwn(PROFILES, base))
+    throw new RangeError(`Unknown terminal profile "${String(base)}". Expected ${Object.keys(PROFILES).join(', ')}.`);
+  const caps = { ...PROFILES[base], ...overrides };
   caps.encode = caps.encoding === 'cp437' ? encodeCP437 : (s) => Buffer.from(s, 'utf8');
   caps.decode = caps.encoding === 'cp437' ? decodeCP437 : (b) => Buffer.from(b).toString('utf8');
   return caps;

@@ -1,0 +1,14 @@
+{
+  "version": "1.2.0-rc.1",
+  "commit": "2d869383aaffdffa144e837db498645d1f4ef1f3",
+  "sha256": {
+    "LICENSE": "38aa6d4e3aa61490f3f28c9a6df6ba4707dba1711a65bc5234941c3f353b1145",
+    "term/caps.js": "c29a07c71f62249565eb10ee9f0ab4620f446a28ecaecfab8ba19c0099334de1",
+    "term/cell.js": "3a940648034d4cee852ba78fc63c56a066edc782388dec29aced8a622676adec",
+    "term/cp437.js": "d54e97329b1ca3fdc7976d027b982fdfa6ecb94ee67068b8e121ddc13cce17e4",
+    "term/decoder.js": "2f894e77e01c7adc6bc2f364a773bf6ba98d061dca7a46ff667b302d100392f1",
+    "term/input.js": "f4f6b7d978da395e290663381d53a1ddd60c75255de22f548fc32dd76181ecd7",
+    "term/screen.js": "175178df5a8c1027a5531f76f9f6f2c773cc7bb02d1867ff916c0d9f9bd73ac7",
+    "term/width.js": "79440bfc8ab770f9eed250e858e24cb4f1ce6f31deb07b2051941de5f86b0db9"
+  }
+}

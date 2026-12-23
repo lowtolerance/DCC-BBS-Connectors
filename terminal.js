@@ -67,7 +67,8 @@ export function terminal(input,output,drop,config,{telnet=false,signal,deadline=
     if (k.ctrl || closed) return;
     try {
       const normalized=key(k.name==='char'?{name:k.name,ch:k.ch}:{name:k.name});
-      if (keys.length>=48) return stop();
+      // A pasted chat line can arrive while the previous action awaits a reply.
+      if (keys.length>=256) return stop();
       keys.push(normalized);
       wake();
     } catch { /* Unsupported keys never cross the wire. */ }
