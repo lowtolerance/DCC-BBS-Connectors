@@ -43,12 +43,42 @@ test('split arrows, CR pairs and CP437 pass through the terminal while undersize
   assert.equal(io.active(), false);
 });
 
+test('fragmented SyncTERM navigation matches xterm while unsupported escape sequences stay local', async t => {
+  const input = new PassThrough();
+  const io = terminal(input, new PassThrough(), {...size, seconds: 60}, {...size, encoding: 'cp437'}, {telnet: true});
+  t.after(() => io.close());
+  for (const sequence of ['\x1b[V\x1b[U\x1b[K\x1b[@', '\x1b[5~\x1b[6~\x1b[F\x1b[2~']) {
+    for (const byte of Buffer.from('\x1bOV\x1b[1;2K' + sequence)) input.write(Buffer.from([byte]));
+    for (const name of ['pageup', 'pagedown', 'end', 'insert']) assert.deepEqual(await io.next(1), {name});
+  }
+  assert.equal(await io.next(1), undefined);
+});
+
+test('queued typeahead stays ordered through a full chat line and disconnects on overflow', async t => {
+  const input = new PassThrough();
+  const io = terminal(input, new PassThrough(), {...size, seconds: 60}, {...size, encoding: 'utf8'});
+  t.after(() => io.close());
+  const text = 't' + '0123456789'.repeat(10);
+  input.write(text + '\r');
+  assert.ok(io.active());
+  for (const ch of text) assert.deepEqual(await io.next(1), {name: 'char', ch});
+  assert.deepEqual(await io.next(1), {name: 'enter'});
+  input.write('a'.repeat(256));
+  assert.ok(io.active());
+  input.write('b');
+  assert.ok(!io.active());
+});
+
 test('a valid screen delta preserves the original, and invalid updates are rejected', () => {
   const prior = decodeFrame(grid(1), null, charWidth);
   const delta = {...size, revision: 2, base: 1, cursor, cells: [[0, 'X', 15, 0, 0]]};
   const next = decodeFrame(delta, prior, charWidth);
   assert.equal(next.ch[0], 'X');
   assert.equal(prior.ch[0], ' ');
+  assert.equal(charWidth(''), 0);
+  const wide = decodeFrame({...delta, cells: [[0, '界', 7, 0, 0], [1, '', 7, 0, 0]]}, prior, charWidth);
+  assert.deepEqual(wide.ch.slice(0, 2), ['界', '']);
+  assert.throws(() => decodeFrame({...delta, revision: 3, base: 2}, wide, charWidth));
   for (const invalid of [
     {base: 2}, {cursor: {...cursor, x: 80}}, {cells: [[0, '\x1b', 7, 0, 0]]},
     {cells: [[0, '界', 7, 0, 0]]}, {cells: [...delta.cells, ...delta.cells]},

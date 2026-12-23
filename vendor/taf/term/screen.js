@@ -153,15 +153,19 @@ export class Screen {
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         const i = y * cols + x;
+        // A saved or externally supplied grid can contain orphan continuations.
+        // Diff those as spaces so the terminal clears any previous content.
+        const glyph = this.ch[i] === '' && (x === 0 || charWidth(this.ch[i-1]) !== 2)
+          ? ' ' : this.ch[i];
         if (
-          this.ch[i] === this.pch[i] &&
+          glyph === this.pch[i] &&
           this.at[i] === this.pat[i] &&
-          (this.fg[i] === this.pfg[i] || sameColor(this.fg[i], this.pfg[i], caps, tol) || (this.ch[i] === ' ' && !(this.at[i] & 40))) &&
+          (this.fg[i] === this.pfg[i] || sameColor(this.fg[i], this.pfg[i], caps, tol) || (glyph === ' ' && !(this.at[i] & 40))) &&
           (this.bg[i] === this.pbg[i] || sameColor(this.bg[i], this.pbg[i], caps, tol))
         ) continue;
         // Writing the bottom-right cell scrolls some classic terminals.
         if (caps.avoidLastCell && x === cols - 1 && y === rows - 1) continue;
-        if (this.ch[i] === '' && utf8) {
+        if (glyph === '' && utf8) {
           // right half of a wide char: the terminal fills it when the left half is drawn
           this.pch[i] = ''; this.pfg[i] = this.fg[i]; this.pbg[i] = this.bg[i]; this.pat[i] = this.at[i];
           continue;
@@ -181,7 +185,6 @@ export class Screen {
           if (!sameColor(bg, sBg, caps)) { parts.push(colorSgr(bg, true, caps)); sBg = bg; }
           if (parts.length) out += `\x1b[${parts.join(';')}m`;
         }
-        const glyph = this.ch[i];
         // classic clients have no wide glyphs: '?' + a space keeps the grid aligned
         out += glyph === '' ? ' ' : glyph;
         this.pch[i] = glyph;

@@ -69,7 +69,7 @@ export function decodeFrame(frame,previous,width) {
     check(integer(i,last+1,n-1) && (c==='' || (glyph(c)&&width(c)>0)) && color(f) && color(b) && integer(a,0,63));
     ch[i]=c; fg[i]=f; bg[i]=b; at[i]=a; last=i;
   }
-  // Consume the continuation with its glyph. TAF 1.0.0 reports width('') as 2.
+  // A continuation is valid only after a wide glyph on the same row.
   for (let i=0;i<n;i++) {
     check(ch[i]!=='');
     if (width(ch[i])===2) {
