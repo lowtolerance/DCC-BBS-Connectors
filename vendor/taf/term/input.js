@@ -1,5 +1,8 @@
-// Turn raw terminal input into key events: {name, ch?, ctrl?}
+// Turn raw terminal input into key events: {name, ch?, ctrl?, shift?}
 
+// SyncTERM's ANSI key map uses single CSI finals for these navigation keys.
+// Do not apply these aliases to SS3 or parameterized sequences.
+const SYNCTERM = { V:'pageup', U:'pagedown', K:'end', '@':'insert' };
 const CSI = {
   Z: 'backtab', A: 'up', B: 'down', C: 'right', D: 'left', H: 'home', F: 'end',
   '1~': 'home', '2~': 'insert', '3~': 'delete', '4~': 'end', '5~': 'pageup', '6~': 'pagedown',
@@ -9,6 +12,10 @@ const CSI = {
   '11~': 'f1', '12~': 'f2', '13~': 'f3', '14~': 'f4', '15~': 'f5', '17~': 'f6', '18~': 'f7', '19~': 'f8', '20~': 'f9', '21~': 'f10',
   '23~': 'f11', '24~': 'f12',
 };
+
+// Keys that extend a selection. Report only Shift, so a control that ignores
+// modifiers keeps moving on Ctrl+Right and similar combinations.
+export const shiftable = new Set(['up','down','left','right','home','end']);
 
 export function parseKeys(str) {
   const keys = [];
@@ -26,8 +33,10 @@ export function parseKeys(str) {
         if (j < str.length && str[j] === '~') j++;
         else if (j < str.length) j++;
         const body = str.slice(i + 2, j);
-        const name = CSI[body] || CSI[body.replace(/^1;\d+/, '')] || null;
-        keys.push(name ? { name } : { name: 'unknown', seq: str.slice(i, j) });
+        const name = (next === '[' && SYNCTERM[body]) || CSI[body] || CSI[body.replace(/^1;\d+/, '')];
+        const modifier = /^1;(\d+)[A-Z]$/.exec(body);
+        const shift = modifier && shiftable.has(name) && (Number(modifier[1])-1) & 1;
+        keys.push(name ? (shift ? { name, shift:true } : { name }) : { name: 'unknown', seq: str.slice(i, j) });
         i = j;
         continue;
       }

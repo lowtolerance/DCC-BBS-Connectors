@@ -4,7 +4,7 @@
 import { encodeCP437, decodeCP437 } from './cp437.js';
 
 export const PROFILES = {
-  // xterm.js in the browser: UTF-8, truecolor, mouse later.
+  // UTF-8 and truecolor. The host grants mouse reporting separately.
   web: { name: 'web', encoding: 'utf8', color: 'truecolor', boldBright: false, avoidLastCell: false },
   // Modern SSH clients (iTerm, Windows Terminal, kitty...).
   modern: { name: 'modern', encoding: 'utf8', color: 'truecolor', boldBright: false, avoidLastCell: false },
@@ -12,8 +12,10 @@ export const PROFILES = {
   ansi: { name: 'ansi', encoding: 'cp437', color: 16, boldBright: true, avoidLastCell: true },
 };
 
-export function makeCaps(base, overrides = {}) {
-  const caps = { ...PROFILES[base] || PROFILES.ansi, ...overrides };
+export function makeCaps(base = 'ansi', overrides = {}) {
+  if (typeof base !== 'string' || !Object.hasOwn(PROFILES, base))
+    throw new RangeError(`Unknown terminal profile "${String(base)}". Expected ${Object.keys(PROFILES).join(', ')}.`);
+  const caps = { ...PROFILES[base], ...overrides };
   caps.encode = caps.encoding === 'cp437' ? encodeCP437 : (s) => Buffer.from(s, 'utf8');
   caps.decode = caps.encoding === 'cp437' ? decodeCP437 : (b) => Buffer.from(b).toString('utf8');
   return caps;
