@@ -2,7 +2,8 @@
 // Apps draw into the back buffer; render() emits only what changed since the
 // last frame, using the cheapest escapes the client's capability profile allows.
 
-import { setCell } from './cell.js';
+import { setCell, glyphWidth } from './cell.js';
+import { measure } from './measure.js';
 import { sgr, sameColor, colorSgr } from './caps.js';
 import { charWidth, strWidth } from './width.js';
 
@@ -96,6 +97,19 @@ export class Screen {
 
   fill(x, y, w, h, ch = ' ', style = {}) {
     const { fg = DEFAULT, bg = DEFAULT, at = 0 } = style;
+    // Only a whole-screen blank erases every wide pair unconditionally.
+    // Keep partial fills and custom cell writers on the normal path.
+    if (ch === ' ' && x === 0 && y === 0 && w === this.cols && h === this.rows &&
+        this.set === Screen.prototype.set) {
+      // The glyph buffer is a dense JS array. A simple store loop avoids
+      // generic Array.fill overhead here. Colors and attributes are typed.
+      const glyphs = this.ch;
+      for (let i = 0; i < glyphs.length; i++) glyphs[i] = ' ';
+      this.fg.fill(fg);
+      this.bg.fill(bg);
+      this.at.fill(at);
+      return;
+    }
     const step = charWidth(ch) === 2 ? 2 : 1;
     for (let yy = y; yy < y + h; yy++)
       for (let xx = x; xx < x + w; xx += step) {
@@ -153,15 +167,19 @@ export class Screen {
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         const i = y * cols + x;
+        // A saved or externally supplied grid can contain orphan continuations.
+        // Diff those as spaces so the terminal clears any previous content.
+        const glyph = this.ch[i] === '' && (x === 0 || glyphWidth(this.ch[i-1],true) !== 2)
+          ? ' ' : this.ch[i];
         if (
-          this.ch[i] === this.pch[i] &&
+          glyph === this.pch[i] &&
           this.at[i] === this.pat[i] &&
-          (this.fg[i] === this.pfg[i] || sameColor(this.fg[i], this.pfg[i], caps, tol) || (this.ch[i] === ' ' && !(this.at[i] & 40))) &&
+          (this.fg[i] === this.pfg[i] || sameColor(this.fg[i], this.pfg[i], caps, tol) || (glyph === ' ' && !(this.at[i] & 40))) &&
           (this.bg[i] === this.pbg[i] || sameColor(this.bg[i], this.pbg[i], caps, tol))
         ) continue;
         // Writing the bottom-right cell scrolls some classic terminals.
         if (caps.avoidLastCell && x === cols - 1 && y === rows - 1) continue;
-        if (this.ch[i] === '' && utf8) {
+        if (glyph === '' && utf8) {
           // right half of a wide char: the terminal fills it when the left half is drawn
           this.pch[i] = ''; this.pfg[i] = this.fg[i]; this.pbg[i] = this.bg[i]; this.pat[i] = this.at[i];
           continue;
@@ -181,14 +199,17 @@ export class Screen {
           if (!sameColor(bg, sBg, caps)) { parts.push(colorSgr(bg, true, caps)); sBg = bg; }
           if (parts.length) out += `\x1b[${parts.join(';')}m`;
         }
-        const glyph = this.ch[i];
-        // classic clients have no wide glyphs: '?' + a space keeps the grid aligned
-        out += glyph === '' ? ' ' : glyph;
+        // A UTF-8 snapshot restored into a classic terminal still owes
+        // exactly one display byte for its lead, plus any continuation.
+        if (!utf8 && glyph.length>1)
+          out += measure(glyph,{width:'grapheme',encoding:'cp437'})[0].display;
+        else out += glyph === '' ? ' ' : glyph;
         this.pch[i] = glyph;
         this.pfg[i] = fg;
         this.pbg[i] = bg;
         this.pat[i] = at;
-        cx = x + (utf8 && glyph !== '' && charWidth(glyph) === 2 ? 2 : 1);
+        const pair = x+1<cols && this.ch[i+1]==='';
+        cx = x + (utf8 && (charWidth(glyph)===2 || pair && glyphWidth(glyph,true)===2) ? 2 : 1);
         if (utf8 && cx === x + 2 && x + 1 < cols) {
           // we just painted the continuation cell too; keep the front buffer in sync
           const j = i + 1;
