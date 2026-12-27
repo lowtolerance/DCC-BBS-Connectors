@@ -32,13 +32,14 @@ export async function play(client,io,player) {
   }
   try {
     if (!io.active()) return;
-    await hello(client);
+    const info=await hello(client);
     if (!io.active()) return;
-    const first=await client.call('join',{...player,cols:io.cols,rows:io.rows});
+    const limits=info.display===true && io.display;
+    const first=await client.call('join',{...player,cols:io.cols,rows:io.rows,...(limits?{display:limits}:{})});
     if (!await display(first,0,true)) return;
     const resized=()=>grid.cols!==io.cols || grid.rows!==io.rows;
     while (io.active()) {
-      if (!pending && !resized()) pending=await io.next(Math.min(160,ttl/3));
+      if (!pending && !resized()) pending=await io.next(Math.min(limits ? Math.max(160,Math.ceil(1000/limits.maxFPS)) : 160,ttl/3));
       if (!io.active()) break;
       const op=resized()?'resize':pending?'input':'sync';
       const seq=ack+Number(op!=='sync');

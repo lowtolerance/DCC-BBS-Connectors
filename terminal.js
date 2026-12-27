@@ -49,7 +49,12 @@ export function escapeIAC(bytes) {
 export const reset=Buffer.from('\x1b[0m\x1b[?25h\x1b[2J\x1b[H');
 
 export function terminal(input,output,drop,config,{telnet=false,signal,deadline=Date.now()+drop.seconds*1000}={}) {
-  const caps=makeCaps(config.encoding==='utf8'?'modern':'ansi');
+  // Drop-file and inherited pipe hosts already own terminal negotiation.
+  // Never infer a remote caller's features from the board process environment.
+  const modern=config.encoding==='utf8';
+  const caps=makeCaps(modern?'modern':'ansi',{color:config.color ?? (modern?'truecolor':16)});
+  const display=Object.freeze({encoding:caps.encoding,color:caps.color,
+    maxFPS:config.maxFPS ?? (modern?60:5),...(config.reducedMotion?{reducedMotion:true}:{})});
   const screen=new Screen(drop.cols,drop.rows);
   const keys=[];
   let wait,closed=false,cols=drop.cols,rows=drop.rows;
@@ -92,7 +97,7 @@ export function terminal(input,output,drop,config,{telnet=false,signal,deadline=
     });
   }
   return {
-    active, get cols(){return cols;}, get rows(){return rows;},
+    display, active, get cols(){return cols;}, get rows(){return rows;},
     async next(ms) {
       if (!keys.length && active()) await new Promise(resolve=>{
         const timer=setTimeout(done,Math.min(ms,Math.max(0,deadline-Date.now())));

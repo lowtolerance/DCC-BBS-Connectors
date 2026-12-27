@@ -51,3 +51,14 @@ If you report a problem, include the profile, operating system, transport and re
 ## Test or rebuild
 
 Run `npm test` with Node 24 for standalone tests of launchers, synthetic drops, pairing requests, session recovery, terminal handling and native checksums. No active board or game host is necessary. See [Building and testing](docs/BUILD.md) to reproduce the two helpers and exercise the optional native tests.
+
+## Display settings for TAF 1.6
+
+Existing board.json files work unchanged. Legacy CP437 defaults to 16 colors
+and a 5 fps idle budget. UTF-8 defaults to truecolor and a 60 fps ceiling.
+Optional settings are `color` (16, 256 or "truecolor"), `maxFPS` (integer
+1 through 60) and `reducedMotion` (boolean). These are board policy,
+independent of the sysop's local terminal. The connector sends these
+limited settings only to a DCC service advertising display support. It
+sends no terminal probes. Keyboard input, DOS FOSSIL, Telnet sizing and
+DOOR32 remain independent of enhanced terminal support.
