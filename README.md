@@ -60,5 +60,8 @@ Optional settings are `color` (16, 256 or "truecolor"), `maxFPS` (integer
 1 through 60) and `reducedMotion` (boolean). These are board policy,
 independent of the sysop's local terminal. The connector sends these
 limited settings only to a DCC service advertising display support. It
-sends no terminal probes. Keyboard input, DOS FOSSIL, Telnet sizing and
-DOOR32 remain independent of enhanced terminal support.
+sends no terminal probes. The door filters late SyncTERM and graphics
+replies before decoding keys, including replies split across Telnet packets.
+The bounded input queue accepts a full 100-character chat line. Ctrl+C
+still ends the call immediately, even with a full queue. DOS FOSSIL, Telnet
+sizing and DOOR32 remain independent of enhanced terminal support.

@@ -1,3 +1,4 @@
+import { controlStrings } from './vendor/taf/term/apc.js';
 import { createKeyDecoder } from './vendor/taf/term/decoder.js';
 import { makeCaps } from './vendor/taf/term/caps.js';
 import { Screen } from './vendor/taf/term/screen.js';
@@ -67,17 +68,33 @@ export function terminal(input,output,drop,config,{telnet=false,signal,deadline=
     rows=Math.min(config.rows,h);
     wake();
   };
+  const escapeMs=95;
   const decoder=createKeyDecoder(k=>{
     if (k.ctrl && k.name==='c') return stop();
     if (k.ctrl || closed) return;
     try {
       const normalized=key(k.name==='char'?{name:k.name,ch:k.ch}:{name:k.name});
-      if (keys.length>=48) return stop();
+      // Retain a full chat line while a single ordered network action is in flight.
+      // Still disconnect an overflowing caller instead of silently dropping keys.
+      if (keys.length>=256) return stop();
       keys.push(normalized);
       wake();
     } catch { /* Unsupported keys never cross the wire. */ }
-  },{encoding:config.encoding,escapeMs:95});
-  const receive=telnet ? telnetReader(decoder.write,resize) : decoder.write;
+  },{encoding:config.encoding,escapeMs});
+  // Telnet options can interrupt a reply. Strip them first, then pass only
+  // keyboard bytes through. No terminal probes or client-specific grants.
+  const strings=controlStrings({
+    consume:()=>false,
+    // Keep the existing delay for split keys on slow links. An expired ESC
+    // must not start a second timeout in the decoder.
+    clock:{setTimeout:(fn,ms)=>setTimeout(fn,Math.max(ms,escapeMs)),clearTimeout},
+    output(data,expired) {
+      if (closed) return;
+      decoder.write(data);
+      if (expired) decoder.expireEscape();
+    },
+  });
+  const receive=telnet ? telnetReader(strings.input,resize) : strings.input;
   const ttySize=()=>resize(output.columns,output.rows);
   const wasRaw=input.isRaw;
   if (input.isTTY) input.setRawMode(true);
@@ -115,6 +132,7 @@ export function terminal(input,output,drop,config,{telnet=false,signal,deadline=
     },
     async close() {
       stop();
+      strings.reset();
       decoder.reset();
       input.pause();
       input.off('data',receive).off('end',stop).off('close',stop);

@@ -43,6 +43,72 @@ test('split arrows, CR pairs and CP437 pass through the terminal while undersize
   assert.equal(io.active(), false);
 });
 
+test('only keys survive fragmented terminal replies, interleaved Telnet and CP437', async t => {
+  const input = new PassThrough(), output = new PassThrough();
+  const io = terminal(input, output, {cols:80, rows:25, seconds:60},
+    {encoding:'cp437', cols:132, rows:43}, {telnet:true});
+  t.after(() => io.close());
+  const bytes = [
+    0x9f, ...Buffer.from('\x1b_SyncTERM:'),
+    255, 251, 1, 255, 250, 31, 0, 132, 0, 43, 255, 240,
+    ...Buffer.from('f;test\x1b\\\x1b[=1;2n\x1b_Gi=1;OK\x1b\\\x1b[V'),
+    255, 255, 13, 0, 130,
+  ];
+  for (const b of bytes) input.write(Buffer.from([b]));
+  assert.deepEqual([io.cols, io.rows], [132,43]);
+  for (const key of [{name:'char', ch:'ƒ'}, {name:'pageup'}, {name:'char', ch:'\u00a0'},
+    {name:'enter'}, {name:'char', ch:'é'}]) assert.deepEqual(await io.next(10), key);
+  assert.equal(await io.next(1), undefined);
+  assert.equal(output.readableLength, 0);
+});
+
+test('slow split keys and lone Escape retain the original deadline on a plain pipe', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const input = new PassThrough(), output = new PassThrough();
+  const io = terminal(input, output, {cols:80, rows:25, seconds:60}, {encoding:'utf8'});
+  t.after(() => io.close());
+  input.write('\x1b');
+  t.mock.timers.tick(90);
+  input.write('[D\x1b');
+  t.mock.timers.tick(95);
+  input.write('[x');
+  for (const key of [{name:'left'}, {name:'escape'}, {name:'char', ch:'['}, {name:'char', ch:'x'}])
+    assert.deepEqual(await io.next(1), key);
+  input.write('\x1b_SyncTERM:delayed');
+  t.mock.timers.tick(500);
+  input.write(' reply\x1b\\\x1b_G'+'a'.repeat(5000)+'\x1b');
+  input.write(Buffer.from([0x5c, 0xc3]));
+  input.write(Buffer.from([0xa9]));
+  assert.deepEqual(await io.next(1), {name:'char', ch:'é'});
+  assert.ok(io.active());
+  assert.equal(output.readableLength, 0);
+});
+
+test('the queue is bounded and Ctrl+C takes priority over a full buffer', async t => {
+  for (const [queued, last] of [[100, '\x03'], [256, '\x03'], [256, 'x']]) {
+    const input = new PassThrough();
+    const io = terminal(input, new PassThrough(), {cols:80, rows:25, seconds:60}, {encoding:'cp437'});
+    t.after(() => io.close());
+    input.write('x'.repeat(queued));
+    assert.ok(io.active());
+    input.write(last);
+    assert.equal(io.active(), false);
+  }
+});
+
+test('rapid door input survives a slow network reader without dropping keys',async()=>{
+  const input=new PassThrough(),output=new PassThrough();
+  const io=terminal(input,output,{cols:80,rows:25,seconds:5},{encoding:'utf8',cols:132,rows:43});
+  try {
+    const message='0123456789'.repeat(10);
+    input.write(Buffer.from('t'+message+'\r'));
+    assert.ok(io.active());
+    const keys=[];
+    for (let i=0;i<message.length+2;i++) keys.push(await io.next(10));
+    assert.deepEqual(keys,[...('t'+message)].map(ch=>({name:'char',ch})).concat({name:'enter'}));
+  } finally {await io.close();}
+});
+
 test('a valid screen delta preserves the original, and invalid updates are rejected', () => {
   const prior = decodeFrame(grid(1), null, charWidth);
   const delta = {...size, revision: 2, base: 1, cursor, cells: [[0, 'X', 15, 0, 0]]};
