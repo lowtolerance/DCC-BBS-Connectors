@@ -2,13 +2,14 @@ import { lstatSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from 'nod
 import { join } from 'node:path';
 import { createPrivateKey, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { connectBoard } from './wire/client.js';
-import { integer, shape, validLease } from './wire/protocol.js';
+import { integer, shape, validDestination, validLease } from './wire/protocol.js';
 import { boardName, hash, verifyInvite } from './wire/network.js';
 import { profiles, readLocal, requireDoor } from './drop.js';
 
 function validate(config) {
-  const optional=['color','maxFPS','reducedMotion'].filter(k=>Object.hasOwn(config??{},k));
+  const optional=['color','maxFPS','reducedMotion','destination'].filter(k=>Object.hasOwn(config??{},k));
   shape(config,['board','profile','port','alias','maxMinutes','cols','rows','encoding','telnet',...optional]);
+  if (optional.includes('destination')) requireDoor(validDestination(config.destination),'Check board.json destination.');
   requireDoor((!optional.includes('color') || [16,256,'truecolor'].includes(config.color)) &&
     (!optional.includes('maxFPS') || integer(config.maxFPS,1,60)) &&
     (!optional.includes('reducedMotion') || typeof config.reducedMotion==='boolean'),
@@ -119,6 +120,13 @@ export async function enroll(root,rotate=false) {
     client.close();
     if (!stored) unlinkSync(tmp);
   }
+}
+
+// Read only the operator's launch settings, never values from the drop.
+export function launchDestination(config,env) {
+  const route=env.DCC_DESTINATION ?? config.destination;
+  requireDoor(route===undefined || validDestination(route),'Check the DCC launch destination.');
+  return route;
 }
 
 export async function hello(client,grant='play') {

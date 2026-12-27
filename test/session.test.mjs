@@ -215,3 +215,32 @@ test('UTF-8 with explicit low color, reduced motion and FPS never grants other f
     {reducedMotion:'true'},{probe:'raw'},{audio:true},{mouse:true},{level:255}])
     assert.throws(()=>validate({...msg,display:{...display,...bad}}));
 });
+
+test('a shortcut is sent once, independently of display support and only after a play grant',async()=>{
+  const display={encoding:'cp437',color:16,maxFPS:5};
+  for (const destination of ['/dcc/ratings','/dcc/spectate','/dcc/spectate/9007199254740991'])
+    for (const destinations of [undefined,false,'true',true]) for (const advertised of [true,false]) {
+      const calls=[];
+      await play({async call(op,args) {
+        calls.push(op);
+        if(op==='hello') return {...hello,display:advertised,destinations};
+        validate({v:1,op,...args});
+        assert.deepEqual(args,{...player,...(advertised?{display}:{}),...(destinations===true?{destination}:{})});
+        return {ack:0,done:true};
+      }},{...size,display,active:()=>true},{...player,destination:'/dcc/spectate/7'},destination);
+      assert.deepEqual(calls,['hello','join']);
+    }
+  const noPlay={call:async()=>({...hello,destinations:true,capabilities:['summary']})};
+  await assert.rejects(play(noPlay,{active:()=>true},player,'/dcc/ratings'),/grant/);
+});
+
+test('only canonical audience links are allowed, never on input, sync or reconnect',()=>{
+  for (const destination of [null,{},[],42,'','/dcc','/dcc/ratings/','/dcc/spectate/0',
+    ...['-1','+1','01','1.0','1e2','3\n','1?admin','1/2','9007199254740992'].map(s=>'/dcc/spectate/'+s)])
+    assert.throws(()=>validate({v:1,op:'join',...player,destination}));
+  const lease='a'.repeat(43), destination='/dcc/ratings';
+  for (const args of [{op:'input',base:0,seq:1,key:{name:'enter'}},{op:'sync',base:0},{op:'resume',subject:player.subject}]) {
+    validate({v:1,lease,...args});
+    assert.throws(()=>validate({v:1,lease,...args,destination}));
+  }
+});

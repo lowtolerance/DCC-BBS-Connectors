@@ -1,13 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { charWidth } from './vendor/taf/term/width.js';
-import { check, decodeFrame, integer, shape, validLease } from './wire/protocol.js';
+import { check, decodeFrame, integer, shape, validDestination, validLease } from './wire/protocol.js';
 import { hello } from './board.js';
 
 const uncertain=err=>['ECONNRESET','EPIPE','ETIMEDOUT','ABORT_ERR','ERR_STREAM_PREMATURE_CLOSE'].includes(err.code);
 
 // Only the server owns gameplay. One outstanding key, one previous grid,
 // no speculative input and no new join after ambiguous delivery.
-export async function play(client,io,player) {
+export async function play(client,io,player,destination) {
+  check(destination===undefined || validDestination(destination));
   let lease,grid,ack=0,pending,ttl;
   async function display(reply,expected,full=false) {
     check(integer(reply?.ack) && reply.ack===expected);
@@ -35,7 +36,10 @@ export async function play(client,io,player) {
     const info=await hello(client);
     if (!io.active()) return;
     const limits=info.display===true && io.display;
-    const first=await client.call('join',{...player,cols:io.cols,rows:io.rows,...(limits?{display:limits}:{})});
+    const join={subject:player.subject,handle:player.handle,cols:io.cols,rows:io.rows};
+    if (limits) join.display=limits;
+    if (info.destinations===true && destination) join.destination=destination;
+    const first=await client.call('join',join);
     if (!await display(first,0,true)) return;
     const resized=()=>grid.cols!==io.cols || grid.rows!==io.rows;
     while (io.active()) {
