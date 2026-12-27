@@ -116,3 +116,36 @@ test('bulletins print counts only and reject inconsistent totals', async () => {
   summary.playing = 9;
   await assert.rejects(bulletin(client), /summary/);
 });
+
+test('only an advertising server receives the board display, old peers see v1',async t=>{
+  for (const advertised of [undefined,false,'true',true]) {
+    const output=new PassThrough();
+    const io=terminal(new PassThrough(),output,{...size,seconds:60},{...size,encoding:'cp437'});
+    t.after(()=>io.close());
+    assert.deepEqual(io.display,{encoding:'cp437',color:16,maxFPS:5});
+    assert.ok(Object.isFrozen(io.display));
+    let joined=false;
+    await play({async call(op,args) {
+      if(op==='hello') return {...hello,display:advertised};
+      assert.equal(op,'join');
+      validate({v:1,op,...args});
+      assert.deepEqual(args,advertised===true ? {...player,display:io.display} : player);
+      joined=true;
+      return {ack:0,done:true};
+    }},io,player);
+    assert.ok(joined);
+    assert.equal(output.readableLength,0);
+  }
+});
+
+test('UTF-8 with explicit low color, reduced motion and FPS never grants other features',async t=>{
+  const display={encoding:'utf8',color:16,maxFPS:2,reducedMotion:true};
+  const io=terminal(new PassThrough(),new PassThrough(),{...size,seconds:60},{...size,...display});
+  t.after(()=>io.close());
+  assert.deepEqual(io.display,display);
+  const msg={v:1,op:'join',...player,display};
+  validate(msg);
+  for (const bad of [{color:0},{encoding:'raw'},{maxFPS:0},{maxFPS:61},{maxFPS:1.5},
+    {reducedMotion:'true'},{probe:'raw'},{audio:true},{mouse:true},{level:255}])
+    assert.throws(()=>validate({...msg,display:{...display,...bad}}));
+});

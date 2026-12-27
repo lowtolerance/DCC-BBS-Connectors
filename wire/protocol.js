@@ -36,8 +36,16 @@ const schema = new Map(Object.entries({
 }));
 export function validate(msg) {
   check(msg?.v===version && schema.has(msg.op));
+  const display=msg.op==='join' && Object.hasOwn(msg,'display');
+  if (display) {
+    const d=msg.display;
+    const reduced=Object.hasOwn(d??{},'reducedMotion');
+    shape(d,['encoding','color','maxFPS',...(reduced?['reducedMotion']:[])]);
+    check(['cp437','utf8'].includes(d.encoding) && [16,256,'truecolor'].includes(d.color) &&
+      integer(d.maxFPS,1,60) && (!reduced || d.reducedMotion===true));
+  }
   const attempt=msg.op==='resume' && Object.hasOwn(msg,'attempt');
-  shape(msg,['v','op',...schema.get(msg.op),...(attempt?['attempt']:[])]);
+  shape(msg,['v','op',...schema.get(msg.op),...(attempt?['attempt']:[]),...(display?['display']:[])]);
   if (attempt) check(validLease(msg.attempt));
   if ('cols' in msg) size(msg);
   if ('subject' in msg) check(opaque(msg.subject));

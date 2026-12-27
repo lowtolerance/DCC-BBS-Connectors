@@ -7,7 +7,12 @@ import { boardName, hash, verifyInvite } from './wire/network.js';
 import { profiles, readLocal, requireDoor } from './drop.js';
 
 function validate(config) {
-  shape(config,['board','profile','port','alias','maxMinutes','cols','rows','encoding','telnet']);
+  const optional=['color','maxFPS','reducedMotion'].filter(k=>Object.hasOwn(config??{},k));
+  shape(config,['board','profile','port','alias','maxMinutes','cols','rows','encoding','telnet',...optional]);
+  requireDoor((!optional.includes('color') || [16,256,'truecolor'].includes(config.color)) &&
+    (!optional.includes('maxFPS') || integer(config.maxFPS,1,60)) &&
+    (!optional.includes('reducedMotion') || typeof config.reducedMotion==='boolean'),
+    'Check board.json display settings.');
   requireDoor(Object.hasOwn(profiles,config.profile) && /^[a-z0-9][a-z0-9-]{1,39}$/.test(config.board) &&
     (config.port===null ? boardName(config.board) : integer(config.port,1,65535)) && integer(config.maxMinutes,1,1440) &&
     integer(config.cols,80,300) && integer(config.rows,24,120) && typeof config.alias==='boolean' &&

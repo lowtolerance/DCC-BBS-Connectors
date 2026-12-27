@@ -1,6 +1,8 @@
 // Terminal capability profiles: encoding, color depth, quirks.
 // The screen renderer asks this module how to express a style for a given client.
 
+import { identities, identifyClient } from './registry.js';
+import { indexedRGB } from './palette.js';
 import { encodeCP437, decodeCP437 } from './cp437.js';
 
 export const PROFILES = {
@@ -21,24 +23,27 @@ export function makeCaps(base = 'ansi', overrides = {}) {
   return caps;
 }
 
-// Terminal types that mean "classic ANSI-BBS client": CP437 + 16 colors.
-const CLASSIC = /^(ansi|ansi-bbs|pcansi|scoansi|syncterm|netrunner|qodem|cterm|bbs)/i;
-
 /**
  * Pick a profile from what SSH/Telnet tell us about the client.
  * term: TERM / TTYPE string; env: {COLORTERM, LANG, LC_ALL} where available.
  */
 export function capsForTerm(term = '', env = {}) {
   const t = String(term).toLowerCase();
-  if (!t || CLASSIC.test(t)) return makeCaps('ansi', { term: t || 'unknown' });
+  const client = identifyClient(t,env);
+  function profile(base, options) {
+    const caps = makeCaps(base,options);
+    identities.set(caps,client);
+    return caps;
+  }
+  if (!t || client.family === 'classic') return profile('ansi', { term: t || 'unknown' });
   const colorterm = String(env.COLORTERM || '').toLowerCase();
-  const color = colorterm.includes('truecolor') || colorterm.includes('24bit') || /direct|truecolor/.test(t)
+  const color = client.family === 'modern' || colorterm.includes('truecolor') || colorterm.includes('24bit') || /direct|truecolor/.test(t)
     ? 'truecolor'
     : t.includes('256') ? 256 : 16;
   const locale = String(env.LC_ALL || env.LANG || '');
   // Explicitly non-UTF-8 locale -> play it safe with CP437.
   const utf8 = !locale || /utf-?8/i.test(locale);
-  return makeCaps(utf8 ? 'modern' : 'ansi', { term: t, color, boldBright: !utf8 });
+  return profile(utf8 ? 'modern' : 'ansi', { term: t, color, boldBright: !utf8 });
 }
 
 // Standard VGA-ish 16-color palette, used to downgrade RGB colors.
@@ -64,8 +69,14 @@ export function nearest16(c) {
     if (gray && sat > 0.3 && max > 60) d += 40000 * sat;
     if (d < bestD) { bestD = d; best = i; }
   }
+  // Dynamic blends can generate a new color on every frame. Bound retention.
+  if (nearest16Cache.size>=4096) nearest16Cache.clear();
   nearest16Cache.set(c, best);
   return best;
+}
+
+export function classicColor(c) {
+  return c<16 ? c : nearest16(indexedRGB(c,PALETTE16));
 }
 
 function nearest256(c) {
@@ -84,7 +95,7 @@ export function sameColor(a, b, caps, tol = 0) {
   if (a < 0x1000000 || b < 0x1000000) {
     // a palette index against an RGB color: compare on a 16-color terminal only
     if (caps.color !== 16 || a < 0 || b < 0) return false;
-    return (a < 0x1000000 ? a : nearest16(a)) === (b < 0x1000000 ? b : nearest16(b));
+    return classicColor(a) === classicColor(b);
   }
   if (caps.color === 'truecolor') {
     return Math.abs(((a >> 16) & 255) - ((b >> 16) & 255)) <= tol &&
@@ -101,7 +112,7 @@ function colorCode(c, isBg, caps) {
   if (rgbColor && caps.color === 'truecolor')
     return `${isBg ? 48 : 38};2;${(c >> 16) & 255};${(c >> 8) & 255};${c & 255}`;
   if (rgbColor && caps.color === 256) return `${isBg ? 48 : 38};5;${nearest256(c)}`;
-  let idx = rgbColor ? nearest16(c) : c;
+  const idx = caps.color===16 ? classicColor(c) : rgbColor ? nearest16(c) : c;
   if (idx > 15) return `${isBg ? 48 : 38};5;${idx}`; // 256-color index passed directly
   if (idx < 8) return String((isBg ? 40 : 30) + idx);
   if (isBg) return caps.boldBright ? String(40 + idx - 8) : String(100 + idx - 8);
