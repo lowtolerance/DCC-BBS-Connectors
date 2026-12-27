@@ -74,5 +74,5 @@ export function createKeyDecoder(emit, { encoding = 'utf8', escapeMs = 50, clock
   }
 
   // Drop partial text on disconnect or a switch to raw/binary mode.
-  return { write, reset };
+  return { write, reset, expireEscape() { if (sequence===ESC) complete(); } };
 }
