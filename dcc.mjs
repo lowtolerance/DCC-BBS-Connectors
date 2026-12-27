@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { Socket } from 'node:net';
 import { resolve } from 'node:path';
-import { configuration, clientFor, init, enroll, hello, bulletin, requestInvite, acceptInvite } from './board.js';
+import { configuration, clientFor, launchDestination, init, enroll, hello, bulletin, requestInvite, acceptInvite } from './board.js';
 import { profiles, formatOf, loadDrop, number, playerFor, requireDoor } from './drop.js';
 import { terminal } from './terminal.js';
 import { play } from './session.js';
@@ -26,7 +26,7 @@ async function connect(settings,input,output,drop,signal,telnet=false) {
   let client;
   try {
     client=clientFor(settings);
-    await play(client,io,playerFor(drop,settings.config,settings.secret));
+    await play(client,io,playerFor(drop,settings.config,settings.secret),settings.destination);
   } finally {
     client?.close();
     await io.close();
@@ -74,10 +74,13 @@ async function main([cmd,...args]) {
     const client=clientFor(settings);
     try {
       if (cmd==='bulletin') return process.stdout.write(await bulletin(client));
-      await hello(client);
-      return console.log('DCC v1 OK   TLS 1.3   play enabled');
+      const requested=launchDestination(settings.config,process.env);
+      const info=await hello(client);
+      const support=info.destinations===true?'Watch and ratings available':requested?'shortcut unavailable, using lobby':'lobby only';
+      return console.log('DCC v1 OK   TLS 1.3   play enabled   '+support);
     } finally {client.close();}
   }
+  settings.destination=launchDestination(settings.config,process.env);
   const path=resolve(args[1]), node=number(args[2],65535);
   const controller=new AbortController();
   for (const name of ['SIGINT','SIGTERM','SIGHUP']) process.on(name,()=>controller.abort());

@@ -27,6 +27,14 @@ export function key(k) {
   }
   return k;
 }
+// Board shortcuts select a released audience view. They never carry a URL,
+// player command, credentials or a directory query.
+export function validDestination(value) {
+  if (value==='/dcc/spectate' || value==='/dcc/ratings') return true;
+  if (typeof value!=='string' || !value.startsWith('/dcc/spectate/')) return false;
+  const id=value.slice('/dcc/spectate/'.length);
+  return integer(Number(id),1) && String(Number(id))===id;
+}
 // Only the operations used by the BBS door are permitted.
 const schema = new Map(Object.entries({
   hello:[], enroll:['code'], join:['subject','handle','cols','rows'],
@@ -44,8 +52,10 @@ export function validate(msg) {
     check(['cp437','utf8'].includes(d.encoding) && [16,256,'truecolor'].includes(d.color) &&
       integer(d.maxFPS,1,60) && (!reduced || d.reducedMotion===true));
   }
+  const linked=msg.op==='join' && Object.hasOwn(msg,'destination');
+  if (linked) check(validDestination(msg.destination));
   const attempt=msg.op==='resume' && Object.hasOwn(msg,'attempt');
-  shape(msg,['v','op',...schema.get(msg.op),...(attempt?['attempt']:[]),...(display?['display']:[])]);
+  shape(msg,['v','op',...schema.get(msg.op),...(attempt?['attempt']:[]),...(display?['display']:[]),...(linked?['destination']:[])]);
   if (attempt) check(validLease(msg.attempt));
   if ('cols' in msg) size(msg);
   if ('subject' in msg) check(opaque(msg.subject));

@@ -65,3 +65,21 @@ replies before decoding keys, including replies split across Telnet packets.
 The bounded input queue accepts a full 100-character chat line. Ctrl+C
 still ends the call immediately, even with a full queue. DOS FOSSIL, Telnet
 sizing and DOOR32 remain independent of enhanced terminal support.
+
+### Separate Watch and ratings menu entries
+
+Use the usual authenticated door with the same private board identity.
+Set `DCC_DESTINATION=/dcc/spectate` or `DCC_DESTINATION=/dcc/ratings`
+in that menu entry's launch environment. On DOS, set it for the host
+watcher. To default all launches to a view, add a `"destination"` string to
+the private `board.json`. A per-launch setting takes precedence.
+
+A specific released crawler can be requested with `/dcc/spectate/42`.
+Only positive decimal IDs without leading zeroes are accepted. Keep the
+destination under sysop control. Never interpolate caller input into a shell.
+The service controls spectator delays and availability. A shortcut opens a
+view inside an ordinary play session and grants no additional permissions.
+
+Run `node dcc.mjs doctor PRIVATE-DIR` to check host support. Older hosts
+receive an ordinary lobby join. Reconnecting returns to the caller's actual
+screen. No shortcut is replayed.

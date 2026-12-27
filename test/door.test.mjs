@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { init, requestInvite, settingsFor } from '../board.js';
+import { init, launchDestination, requestInvite, settingsFor } from '../board.js';
 import { formatOf, loadDrop, parseDrop, playerFor, profiles, sample } from '../drop.js';
 import { setup } from '../setup.js';
 
@@ -146,4 +146,20 @@ test('drop limits preserve short sessions and reject unsupported transport or in
   assert.throws(() => parse('CHAIN.TXT', {14: 0}), /ANSI/);
   assert.throws(() => parse('DOOR.SYS', {18: 0}), /time/);
   assert.throws(() => parse('DOOR.SYS', {26: 'missing'}));
+});
+
+test('operator shortcuts work per menu entry with one private board identity', t => {
+  const dir=join(scratch(t),'board'), file=join(dir,'board.json');
+  init(dir,'generic','lab-board',null);
+  const config=settingsFor(dir);
+  assert.equal(launchDestination(config,{}),undefined);
+  writeFileSync(file,JSON.stringify({...config,destination:'/dcc/ratings'}));
+  const settings=settingsFor(dir);
+  assert.equal(launchDestination(settings,{}),'/dcc/ratings');
+  assert.equal(launchDestination(settings,{DCC_DESTINATION:'/dcc/spectate/42'}),'/dcc/spectate/42');
+  assert.throws(()=>launchDestination(settings,{DCC_DESTINATION:'bad'}),/destination/);
+  for(const destination of ['/dcc/spectate/0',true,null,'']) {
+    writeFileSync(file,JSON.stringify({...config,destination}));
+    assert.throws(()=>settingsFor(dir),/destination/);
+  }
 });
