@@ -7,7 +7,7 @@ Use a synthetic board first. Follow docs/SETUP.md for private directory permissi
 * ENiGMA½ abracadabra can launch `node dcc.mjs enigma PRIVATE-DIR NODE` with BBSDEV_DRP pointing to a fresh 1.0 stdio drop. Configure UTF-8 and ANSI, 80×24 or larger. Substitute the actual node number. Use stable numeric IDs and prevent reuse of deleted accounts. This adapter does not detect reassignment.
 * The Worldgroup preset assumes an existing external bridge supplying binary stdio and DOOR.SYS. It does not install a native module.
 * For OpenSSH, dedicate an unprivileged account and one restricted board key per identity. Example authorized_keys prefix is `restrict,command="/usr/bin/node /srv/door/dcc.mjs ssh /srv/north"`. Disable alternative login methods and environment overrides. The authenticated board backend runs `ssh -T board@host dcc 42 900` with its own stable account number and remaining seconds. Pin the SSH host key. Never give callers the board key or control over the command. No shell or PTY is needed.
-* For a local board backend run `node dcc.mjs gateway PRIVATE-DIR 7100`. On restart remove the previous issuer.key only after stopping the old instance. All three listeners are IPv4 loopback only. Use a dedicated trusted host. Protect issuer.key like a board credential. Send its ASCII contents, a space, numeric account ID, a space, remaining seconds and LF to port 7100. Read the one-use ticket line. Within 30 seconds pass that ticket as the RLogin remote username on 7101 or as the first ASCII line before any Telnet negotiation on 7102. Do not expose these cleartext ports to a network. A static menu alone cannot perform this exchange.
+* For a local board backend run `node dcc.mjs gateway PRIVATE-DIR 7100`. On restart remove the previous issuer.key only after stopping the old instance. All three listeners are IPv4 loopback only. Use a dedicated trusted host. Protect issuer.key like a board credential. Send its ASCII contents, a space, numeric account ID, a space, remaining seconds and LF to port 7100. Read the one-use ticket line. Within 30 seconds pass that ticket as the RLogin remote username on 7101 or as the first ASCII line on 7102. Do not expose these cleartext ports to a network. A static menu alone cannot perform this exchange.
 
 ## Bulletin integration
 
@@ -41,7 +41,7 @@ on the same machine, use `dcc ticket PRIVATE-DIR 7100 42 900` instead.
 Capture the output privately. Supply that single-use string as the RLogin
 remote username or first Telnet line as described above. Disable local
 echo and prompt logging. Never send a reusable credential through Telnet.
-For clients that cannot send a ticket before option negotiation, use the SSH
+For clients that cannot send a ticket, use the SSH
 stdio door or local universal connector. When restarting the gateway,
 stop the old process before removing its issuer.key. Pending tickets expire.
 
@@ -64,7 +64,7 @@ dcc scores PRIVATE-DIR --cp437
 dcc subscribe PRIVATE-DIR news
 ```
 
-The reports contain released data only, at least 120 seconds behind play.
+The bulletin includes the latest released episode’s daily totals when available. The reports contain released data only, at least 120 seconds behind play.
 The subscription emits newline-delimited JSON on changes, polling every
 five seconds. See [SDK.md](SDK.md) for topics and formats. A named report
 grant also opts your board's public handles into other participating boards'

@@ -11,7 +11,12 @@ function validate(kind,data) {
   if(data===null) return null;
   const extra=kind==='season'?[]:kind==='boards'?['standings']:
     ['news','bulletin','ticker'].includes(kind)?['leaders','fallen','standings']:['players'];
-  shape(data,['season','alive','playing','boards',...extra]);
+  const daily=kind==='bulletin' && Object.hasOwn(data,'daily');
+  shape(data,['season','alive','playing','boards',...extra,...(daily?['daily']:[])]);
+  if(daily) {
+    shape(data.daily,['day','deaths','betrayals','bosses','descents']);
+    check(integer(data.daily.day,1) && Object.values(data.daily).every(value=>integer(value)));
+  }
   check(integer(data.season,1) && integer(data.alive) && integer(data.playing,0,data.alive) && integer(data.boards));
   for(const key of extra) {
     const rows=data[key];
@@ -48,6 +53,11 @@ export function renderReport(kind,data,format='ascii') {
     const {season,alive,playing,boards}=data;
     lines.push('Season '+season+' | '+alive+' alive | '+playing+' playing | '+boards+' ranked boards');
     const player=r=>r.player+' @ '+r.board;
+    if(data.daily) {
+      const {day,deaths,betrayals,bosses,descents}=data.daily;
+      lines.push('Day '+day+' recap | '+deaths+' deaths | '+betrayals+' betrayals',
+        '  '+bosses+' bosses defeated | '+descents+' descents');
+    }
     if(kind==='ticker') {
       lines.shift();
       if(data.leaders.length) lines.push(player(data.leaders[0])+' leads on floor '+data.leaders[0].floor);

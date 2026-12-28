@@ -7,7 +7,7 @@ import {join,resolve} from 'node:path';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {sample} from './drop.js';
-const dir=mkdtempSync(join(tmpdir(),'dcc-smoke-')),exe=resolve('door-dist/dcc');
+const dir=mkdtempSync(join(tmpdir(),'dcc-smoke-')),exe=resolve(process.argv[2]??'door-dist',process.platform==='win32'?'dcc.exe':'dcc');
 const root=join(dir,'settings');
 const ca=join(dir,'cert.pem'),key=join(dir,'key.pem');
 const calls=[];

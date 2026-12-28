@@ -55,3 +55,11 @@ test('forced ticket command fixes the gateway and restricts caller fields',()=>{
   for(const command of ['ticket 2 30 && test','ticket 2','ticket 2 30 7100','ticket 2 4\nother'])
     assert.throws(()=>remoteTicket('.','7100',command));
 });
+test('the bulletin displays released daily totals without arbitrary episode content',()=>{
+  const daily={day:7,deaths:3,betrayals:0,bosses:2,descents:4};
+  const payload={...counts,leaders:[player],fallen:[],standings:[],daily};
+  assert.match(renderReport('bulletin',payload),/Day 7 recap.*3 deaths/);
+  assert.throws(()=>renderReport('news',payload));
+  daily.raw='hidden';
+  assert.throws(()=>renderReport('bulletin',payload,'json'));
+});

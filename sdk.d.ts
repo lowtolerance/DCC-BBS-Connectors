@@ -90,7 +90,14 @@ export interface Totals {
   playing: number;
   boards: number;
 }
-export type Report<K extends ReportKind> = Totals & (
+export interface Daily {
+  day: number;
+  deaths: number;
+  betrayals: number;
+  bosses: number;
+  descents: number;
+}
+export type Report<K extends ReportKind> = Totals & (K extends 'bulletin' ? {daily?:Daily} : unknown) & (
   K extends 'season' ? unknown :
   K extends 'boards' ? {standings: BoardRow[]} :
   K extends 'news' | 'bulletin' | 'ticker' ? {leaders: PlayerRow[], fallen: PlayerRow[], standings: BoardRow[]} :

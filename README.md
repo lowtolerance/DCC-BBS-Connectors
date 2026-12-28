@@ -31,9 +31,14 @@ Each inspection should report `OK   80x25`. These checks use synthetic records, 
 | `synchronet` | Synchronet | Native redirected standard I/O, local DOOR32.SYS or DOOR.SYS | PLAY.CMD or PLAY.sh |
 | `wwiv` | WWIV | CHAIN.TXT with redirected I/O, or select dos for a serial installation | PLAY.CMD, PLAY.sh or PLAY.BAT |
 | `ra` | RemoteAccess | DORINFO1.DEF plus DCC.ID, or use DOOR.SYS when available | PLAY.BAT via FOSSIL |
+| `enigma` | ENiGMA½ | BBSDEV.DRP | Binary stdio |
+| `worldgroup` | Worldgroup | DOOR.SYS with external bridge | Binary stdio |
+| `wildcat` | Wildcat! | CALLINFO.BBS with permanent user ID | DOS watcher |
+| `spitfire` | SpitFire | SFDOORS.DAT | DOS watcher |
+| `pcboard` | PCBoard | DOOR.SYS | DOS watcher |
 | `generic` | Other ANSI hosts | Fresh DOOR.SYS with binary stdin and stdout | PLAY.CMD or PLAY.sh |
 
-The board authenticates the caller and checks age, access, node ownership and time limits before launch. Use an **ANSI terminal of at least 80×24**. Set a dedicated, private working directory for each simultaneous node. Never allow callers to write arbitrary files there. Do not put it in a download area.
+The board authenticates the caller and checks age, access, node ownership and time limits before launch. Use **80×24 or larger for DOS and CP437**. A UTF-8 client and a compact-capable host can negotiate down to 40×14. Set a dedicated, private working directory for each simultaneous node. Never allow callers to write arbitrary files there. Do not put it in a download area.
 
 ## Put the door on your menu
 

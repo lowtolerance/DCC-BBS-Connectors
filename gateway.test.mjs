@@ -53,3 +53,29 @@ test('season feed suppresses repeats and publishes season change',async t=>{
   await refresh(client,dir);
   assert.equal(JSON.parse(readFileSync(join(dir,'dcc-event.json'))).event,'season');
 });
+test('gateway waiting time consumes the caller budget',()=>{
+  let now=0;
+  const q=tickets(()=>now),short=q.issue(12,1),key=q.issue(13,10);
+  now=3500;
+  assert.throws(()=>q.take(short));
+  assert.equal(q.take(key).seconds,6.5);
+});
+test('Telnet negotiation and NAWS with embedded LF survive a split ticket',async t=>{
+  const q=tickets(),ticket=q.issue(12,50);
+  const options=Buffer.from([255,251,31,255,250,31,0,80,0,10,255,240]);
+  let received;
+  const server=listener('telnet',q,async socket=>{
+    socket.resume();
+    [received]=await once(socket,'data');
+  }).listen(0,'127.0.0.1');
+  t.after(()=>server.close());
+  await once(server,'listening');
+  const socket=connect(server.address().port,'127.0.0.1');
+  socket.resume();
+  const closed=once(socket,'close');
+  socket.write(options.subarray(0,4));
+  socket.write(options.subarray(4));
+  socket.write(ticket+'\r\nX');
+  await closed;
+  assert.deepEqual(received,Buffer.concat([options,Buffer.from('X')]));
+});

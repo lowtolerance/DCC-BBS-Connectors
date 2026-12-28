@@ -44,3 +44,5 @@ jobs:
           $license = Join-Path $env:RUNNER_TEMP 'NODE-LICENSE'
           Invoke-WebRequest "https://raw.githubusercontent.com/nodejs/node/$v/LICENSE" -OutFile $license
           node packaging/build.mjs (Join-Path $env:RUNNER_TEMP 'dcc kit') $license
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node smoke.mjs (Join-Path $env:RUNNER_TEMP 'dcc kit')
