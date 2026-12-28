@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS dcc_news(
+  at INTEGER NOT NULL, id INTEGER NOT NULL, season INTEGER NOT NULL,
+  kind TEXT NOT NULL, handle TEXT, board TEXT, PRIMARY KEY(at,id)
+);

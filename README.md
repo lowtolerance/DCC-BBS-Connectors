@@ -1,5 +1,7 @@
 # DCC BBS Connectors
 
+Web boards and Cloudflare Workers can use the [Web SDK and delayed event feed](web/README.md).
+
 Bring **Dungeon Caller Crawl** to your BBS door menu. Callers on different boards can enter the same dungeon, form a party, watch a run or vote on the Night Shift broadcast. The BBS handles login and time limits. The door translates keys and ANSI screens. A separate DCC host runs the shared world.
 
 [**Download the complete kit**](https://github.com/lowtolerance/DCC-BBS-Connectors/archive/refs/heads/main.zip) · [Sysop setup guide](docs/SETUP.md) · [Native sources and checksums](native/)

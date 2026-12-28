@@ -32,11 +32,11 @@ function drop(name, edits = {}) {
   return Buffer.from(rows.join('\r\n'), 'latin1');
 }
 
-test('CLI lists all eight board profiles and inspects each bundled example offline', () => {
+test('CLI lists all ten board profiles and inspects each bundled example offline', () => {
   const list = cli('profiles');
   assert.equal(list.status, 0, list.stderr);
   assert.deepEqual(list.stdout.trim().split(/\r?\n/).map(row => row.split(' ')[0]).sort(),
-    ['generic', 'iniquity', 'mystic', 'ra', 'renegade', 'synchronet', 'tag', 'wwiv']);
+    ['enigma', 'generic', 'iniquity', 'mystic', 'ra', 'renegade', 'synchronet', 'tag', 'worldgroup', 'wwiv']);
   for (const [profile, [, name]] of Object.entries(profiles)) {
     const file = join(root, 'examples', profile, name);
     const result = cli('inspect', file, '1');
