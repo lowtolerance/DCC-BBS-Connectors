@@ -14,16 +14,22 @@ const quote=s=>{
   return '"'+s+'"';
 };
 
+export function checkLauncher(file,transport,port) {
+  const format=formatOf(file);
+  requireDoor(['stdio','socket','dos'].includes(transport),'Use stdio, socket or dos.');
+  requireDoor(transport!=='socket' || format==='DOOR32.SYS','Socket handoff requires DOOR32.SYS.');
+  requireDoor(transport!=='dos' || !['DOOR32.SYS','BBSDEV.DRP'].includes(format),'DOS mode requires a serial drop file.');
+  requireDoor(transport!=='dos' || (Number.isInteger(port) && port>=1 && port<=9),'Use FOSSIL COM1 to COM9.');
+  return format;
+}
+
 // Build scripts in a NEW directory only. No BBS menus, caller files or
 // live settings are edited. Generate on the host that will run the door.
 export function setup(root,file,node,out,transport,port=1) {
   const config=settingsFor(root);
   const [name,preferred,normal]=profiles[config.profile];
   transport??=normal;
-  const format=formatOf(file);
-  requireDoor(['stdio','socket','dos'].includes(transport),'Use stdio, socket or dos.');
-  requireDoor(transport!=='socket' || format==='DOOR32.SYS','Socket handoff requires DOOR32.SYS.');
-  requireDoor(transport!=='dos' || format!=='DOOR32.SYS','DOS mode requires a serial drop file.');
+  const format=checkLauncher(file,transport,port);
   const win=windows && transport==='socket';
   const args=win?[join(here,'DCCWIN.EXE'),process.execPath,root,file,String(node)]:
     [process.execPath,...(isSea()?[]:[join(here,'dcc.mjs')]),transport==='dos'?'watch':'play',root,file,String(node)];
@@ -40,6 +46,13 @@ export function setup(root,file,node,out,transport,port=1) {
     'Run the launcher as the account that owns the private settings directory.'];
   if (format!==preferred) notes.push('You selected an alternative to the '+preferred+' preset.');
   if (format==='DORINFO') notes.push('The board must also write DCC.ID with the stable account number on every launch.');
+  if (format==='CALLINFO.BBS') notes.push('Use Wildcat! format with the permanent numeric user ID on line 8.',
+    'Short variants omit the node. Reserve a separate directory for every node.');
+  if (format==='SFDOORS.DAT') notes.push('Use SpitFire format with the account number on line 1 and node on line 24.');
+  if (format==='BBSDEV.DRP') notes.push('Select ANSI, stdio and '+(config.encoding==='utf8'?'UTF-8':'IBM437')+' in the BBS door configuration.');
+  if (['CALLINFO.BBS','SFDOORS.DAT'].includes(format)) notes.push(
+    'Keep this drop private and disable password export. DCC ignores the name and password fields.',
+    'Only use permanent account numbers that cannot be reassigned.');
   if (transport==='dos') {
     const com=join(here,'DCC.COM');
     if (existsSync(com)) copyFileSync(com,join(out,'DCC.COM'),constants.COPYFILE_EXCL);

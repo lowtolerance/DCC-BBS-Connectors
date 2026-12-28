@@ -6,7 +6,7 @@ import {listener,tickets} from './gateway.js';
 import {parseDrop} from './drop.js';
 test('BBSDEV stdio validates time, node and account',()=>{
   const parse=(date='',node=2)=>parseDrop('BBSDEV.DRP',Buffer.from(['1.0','stdio','','alias','73','80','25','Y','N','',date,'UTF-8','en-US','test','test','sysop','1','2','N'].join('\r\n')),{node});
-  assert.equal(parse().id,73);
+  assert.equal(parse().id,'73');
   assert.throws(()=>parse('2000-01-01T00:00:00Z'));
   assert.throws(()=>parse('',1));
 });

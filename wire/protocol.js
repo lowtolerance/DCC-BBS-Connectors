@@ -13,8 +13,9 @@ export function shape(obj, fields) {
   check(obj && typeof obj==='object' && !Array.isArray(obj) &&
     Object.keys(obj).length===fields.length && fields.every(k=>Object.hasOwn(obj,k)));
 }
+export const minCols=40,minRows=14;
 export function size({cols,rows}) {
-  check(integer(cols,80,300) && integer(rows,24,120));
+  check(integer(cols,minCols,300) && integer(rows,minRows,120));
 }
 export function key(k) {
   check(k && typeof k.name==='string');
@@ -27,6 +28,15 @@ export function key(k) {
   }
   return k;
 }
+export function pointer(event) {
+  shape(event,['kind','revision','action','button','row','col','ctrl','alt','shift','deltaRows']);
+  check(event.kind==='pointer' && integer(event.revision,1));
+  check(integer(event.row,0,119) && integer(event.col,0,299));
+  for (const modifier of ['shift','ctrl','alt']) check(typeof event[modifier]==='boolean');
+  if (event.action==='wheel') check(event.button===null && [-1,1].includes(event.deltaRows));
+  else check(['press','release'].includes(event.action) && event.button===0 && event.deltaRows===0);
+  return event;
+}
 // Board shortcuts select a released audience view. They never carry a URL,
 // player command, credentials or a directory query.
 export function validDestination(value) {
@@ -38,9 +48,9 @@ export function validDestination(value) {
 // Only the operations used by the BBS door are permitted.
 const schema = new Map(Object.entries({
   hello:[], enroll:['code'], join:['subject','handle','cols','rows'],
-  input:['lease','seq','base','key'], resize:['lease','seq','base','cols','rows'],
+  input:['lease','seq','base'], resize:['lease','seq','base','cols','rows'],
   sync:['lease','base'], resume:['lease','subject'], leave:['lease'],
-  summary:[],
+  summary:[], report:['kind'], unlink:['lease'], linkStart:['lease'], linkAccept:['lease','code'],
 }));
 export function validate(msg) {
   check(msg?.v===version && schema.has(msg.op));
@@ -55,22 +65,29 @@ export function validate(msg) {
   const linked=msg.op==='join' && Object.hasOwn(msg,'destination');
   if (linked) check(validDestination(msg.destination));
   const attempt=msg.op==='resume' && Object.hasOwn(msg,'attempt');
-  shape(msg,['v','op',...schema.get(msg.op),...(attempt?['attempt']:[]),...(display?['display']:[]),...(linked?['destination']:[])]);
+  const mouse=msg.op==='join' && Object.hasOwn(msg,'mouse');
+  if (mouse) check(msg.mouse===true);
+  const event=msg.op==='input' ? [Object.hasOwn(msg,'key')?'key':'pointer'] : [];
+  shape(msg,['v','op',...schema.get(msg.op),...event,...(mouse?['mouse']:[]),...(attempt?['attempt']:[]),...(display?['display']:[]),...(linked?['destination']:[])]);
   if (attempt) check(validLease(msg.attempt));
   if ('cols' in msg) size(msg);
   if ('subject' in msg) check(opaque(msg.subject));
   if ('handle' in msg) check(handle(msg.handle));
   if ('lease' in msg) check(validLease(msg.lease));
-  if ('code' in msg) check(validLease(msg.code));
+  if (msg.op==='report') check(['bulletin','scores','local','news','online','season','deaths','ticker','boards'].includes(msg.kind));
+  if ('code' in msg) check(msg.op==='linkAccept' ? opaque(msg.code) && msg.code.length===24 : validLease(msg.code));
   if ('base' in msg) check(integer(msg.base));
   if ('seq' in msg) check(integer(msg.seq,1));
   if ('key' in msg) key(msg.key);
+  if ('pointer' in msg) pointer(msg.pointer);
   return msg;
 }
 
 const color = n=>integer(n,-1,255) || integer(n,0x1000000,0x1ffffff);
 export function decodeFrame(frame,previous,width) {
-  shape(frame,['cols','rows','revision','base','cursor','cells']);
+  const clickable=Object.hasOwn(frame??{},'pointerRevision');
+  shape(frame,['cols','rows','revision','base','cursor','cells',...(clickable?['pointerRevision']:[])]);
+  if (clickable) check(integer(frame.pointerRevision,1));
   size(frame);
   const {cols,rows,revision,base,cursor,cells}=frame, n=cols*rows;
   check(integer(revision,1) && integer(base) && (!base ||
@@ -95,5 +112,6 @@ export function decodeFrame(frame,previous,width) {
       i++;
     }
   }
-  return {revision,cols,rows,cursor:{...cursor},ch,fg,bg,at};
+  return {revision,cols,rows,cursor:{...cursor},ch,fg,bg,at,
+    ...(clickable?{pointerRevision:frame.pointerRevision}:{})};
 }

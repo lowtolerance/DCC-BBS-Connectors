@@ -15,4 +15,57 @@ Schedule `node dcc.mjs feed PRIVATE-DIR OUTPUT-DIR` with the summary grant and a
 
 ## Packaging
 
-On a build machine use Node 24 with esbuild and postject on PATH, plus Windows SDK signtool on Windows. Run `node build-door.mjs` in a fresh checkout. The output in door-dist embeds Node. Use that executable instead of node dcc.mjs. Sign and verify before distribution. Legacy DOS and Windows socket handoff still require the existing helper files. Run `node --test gateway.test.mjs` and on Linux with OpenSSL run `node smoke.mjs` after building. The smoke test uses a synthetic local TLS endpoint and simulates the SSH forced-command environment.
+Follow [PACKAGING.md](PACKAGING.md) to build and verify a native standalone kit.
+
+## Hosted remote doors
+
+Run the gateway on a host-managed machine under a separate restricted account
+for each paired board. Assign each a distinct base port and the next two
+ports. Keep all three on loopback. Use a private network namespace or
+dedicated host when other users on that machine are untrusted.
+
+For a board with OpenSSH, restrict its public key to a forced command like
+`/srv/door/dcc ssh-ticket /srv/north 7100`. Restrict local forwarding to
+127.0.0.1 ports 7101 and 7102, disable remote forwarding, shells, user
+environment, PTYs and agent forwarding. Pin the host key on the BBS.
+The board backend can keep these forwards running on a trusted machine:
+
+```sh
+ssh -NT -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes \
+  -L 127.0.0.1:7101:127.0.0.1:7101 -L 127.0.0.1:7102:127.0.0.1:7102 north@doors
+```
+
+On each launch the BBS backend runs `ssh -T north@doors ticket 42 900`
+with its own immutable numeric user ID and remaining seconds. For a gateway
+on the same machine, use `dcc ticket PRIVATE-DIR 7100 42 900` instead.
+Capture the output privately. Supply that single-use string as the RLogin
+remote username or first Telnet line as described above. Disable local
+echo and prompt logging. Never send a reusable credential through Telnet.
+For clients that cannot send a ticket before option negotiation, use the SSH
+stdio door or local universal connector. When restarting the gateway,
+stop the old process before removing its issuer.key. Pending tickets expire.
+
+## Account menu and board reports
+
+Launch a second door with the same settings and `DCC_ACCOUNT_MENU=1`
+only for private, protected caller sessions. The host must enable linking on
+both boards. Start on the home board, confirm, then enter the one-use code
+on the visitor board within two minutes. A visiting board can act as that
+crawler. Only link boards you trust. To remove all visits, close the game
+and use option 3 at home. The game keeps each board's original save separate.
+
+For boards approved to share named standings, use these commands on the
+trusted board backend. The original one-argument bulletin remains aggregate.
+
+```sh
+dcc bulletin PRIVATE-DIR --ansi
+dcc report PRIVATE-DIR boards json
+dcc scores PRIVATE-DIR --cp437
+dcc subscribe PRIVATE-DIR news
+```
+
+The reports contain released data only, at least 120 seconds behind play.
+The subscription emits newline-delimited JSON on changes, polling every
+five seconds. See [SDK.md](SDK.md) for topics and formats. A named report
+grant also opts your board's public handles into other participating boards'
+reports. Inform callers before enabling that option.

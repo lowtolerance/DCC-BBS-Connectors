@@ -1,7 +1,7 @@
 name: Connector checks
 on:
   push:
-    branches: [main]
+    branches: [main, feature/1.6-unified-doors]
   pull_request:
 permissions:
   contents: read
@@ -31,3 +31,16 @@ jobs:
         env:
           DCC_DOS_TEST: ${{ runner.os == 'Linux' && '1' || '' }}
           DCC_WIN_TEST: ${{ runner.os == 'Windows' && '1' || '' }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Verify standalone package without publishing
+        shell: pwsh
+        run: |
+          npm install --ignore-scripts --no-save --no-fund --no-audit esbuild@0.28.2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $v = node -v
+          $license = Join-Path $env:RUNNER_TEMP 'NODE-LICENSE'
+          Invoke-WebRequest "https://raw.githubusercontent.com/nodejs/node/$v/LICENSE" -OutFile $license
+          node packaging/build.mjs (Join-Path $env:RUNNER_TEMP 'dcc kit') $license

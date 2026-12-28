@@ -63,7 +63,7 @@ export function terminal(input,output,drop,config,{telnet=false,signal,deadline=
   const stop=()=>{closed=true; wake();};
   const resize=(w,h)=>{
     if (!w || !h) return;
-    if (w<80 || h<24) return stop();
+    if (w<(modern?40:80) || h<(modern?14:24)) return stop();
     cols=Math.min(config.cols,w);
     rows=Math.min(config.rows,h);
     wake();
@@ -115,6 +115,7 @@ export function terminal(input,output,drop,config,{telnet=false,signal,deadline=
     });
   }
   return {
+    notice:lines=>send(Buffer.from('\x1b[0m\x1b[2J\x1b[H'+lines.join('\r\n')+'\r\n','ascii')),
     display, active, get cols(){return cols;}, get rows(){return rows;},
     async next(ms) {
       if (!keys.length && active()) await new Promise(resolve=>{

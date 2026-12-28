@@ -1,8 +1,10 @@
 # DCC BBS Connectors
 
+**1.6 preview** · [Setup and remote doors](GATEWAYS.md) · [Standalone builds](PACKAGING.md) · [Legacy formats](legacy.md) · [JavaScript SDK](SDK.md)
+
 Bring **Dungeon Caller Crawl** to your BBS door menu. Callers on different boards can enter the same dungeon, form a party, watch a run or vote on the Night Shift broadcast. The BBS handles login and time limits. The door translates keys and ANSI screens. A separate DCC host runs the shared world.
 
-[**Download the complete kit**](https://github.com/lowtolerance/DCC-BBS-Connectors/archive/refs/heads/main.zip) · [Sysop setup guide](docs/SETUP.md) · [Native sources and checksums](native/)
+[**Download the main branch kit**](https://github.com/lowtolerance/DCC-BBS-Connectors/archive/refs/heads/main.zip) · [Sysop setup guide](docs/SETUP.md) · [Native sources and checksums](native/)
 
 ## Try it offline
 
