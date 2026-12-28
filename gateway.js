@@ -1,0 +1,70 @@
+import {createServer} from 'node:net';
+import {randomBytes} from 'node:crypto';
+import {number,requireDoor} from './drop.js';
+
+// A process serves exactly one paired board. Only the trusted board
+// backend can mint tickets. No remote peer can pick a board or account.
+export function tickets(now=Date.now) {
+  const pending=new Map();
+  return {
+    issue(id,seconds) {
+      for(const [key,v] of pending) if(v.until<=now()) pending.delete(key);
+      requireDoor(pending.size<1024,'Ticket queue full.');
+      const key=randomBytes(18).toString('base64url');
+      pending.set(key,{id:number(String(id),9999999999),seconds:number(String(seconds),86400),until:now()+30000});
+      return key;
+    },
+    take(key) {
+      const v=pending.get(key);
+      pending.delete(key);
+      requireDoor(v && v.until>now(),'Invalid or expired ticket.');
+      return v;
+    }
+  };
+}
+
+export function listener(protocol,queue,launch) {
+  requireDoor(['rlogin','telnet','issue'].includes(protocol),'Unknown gateway.');
+  const server=createServer(socket=>{
+    socket.on('error',()=>socket.destroy());
+    socket.setTimeout(8000,()=>socket.destroy());
+    let data='';
+    socket.on('data',function receive(chunk){
+      try {
+        data+=chunk.toString('latin1');
+        if(data.length>512) return socket.destroy();
+        const login=protocol==='rlogin';
+        const end=login?data.match(/^\0[^\0]*\0[^\0]*\0[^\0]*\0/)?.[0]:data.match(/^[^\n]*\n/)?.[0];
+        if(!end) return;
+        socket.pause();
+        socket.removeListener('data',receive);
+        if(protocol==='issue'){
+          const m=/^([A-Za-z0-9_-]{43}) (\d+) (\d+)\r?\n$/.exec(end);
+          if(!m || m[1]!==queue.auth) return socket.destroy();
+          return socket.end(queue.issue(m[2],m[3])+'\n');
+        }
+        const key=login?end.split('\0')[2]:end.trim();
+        const grant=queue.take(key);
+        if(login) socket.write(Buffer.from([0]));
+        socket.setTimeout(0);
+        if(data.length>end.length) socket.unshift(Buffer.from(data.slice(end.length),'latin1'));
+        Promise.resolve(launch(socket,grant,!login)).catch(()=>{}).finally(()=>socket.destroy());
+      } catch { socket.destroy(); }
+    });
+  });
+  server.maxConnections=256;
+  return server;
+}
+
+export function serve(settings,connect) {
+  const queue=tickets();
+  queue.auth=randomBytes(32).toString('base64url');
+  const run=(socket,grant,telnet)=>{
+    const control=new AbortController();
+    socket.once('close',()=>control.abort());
+    const {maxMinutes,cols,rows}=settings.config;
+    return connect(settings,socket,socket,{id:grant.id,seconds:Math.min(maxMinutes*60,grant.seconds),cols,rows},control.signal,telnet);
+  };
+  // Write only to a private, fresh runtime file. Never log the issuer key.
+  return {queue,run};
+}

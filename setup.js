@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { profiles, requireDoor, formatOf } from './drop.js';
 import { settingsFor } from './board.js';
 
-const here=dirname(fileURLToPath(import.meta.url));
+import { isSea } from 'node:sea';
+const here=isSea()?dirname(process.execPath):dirname(fileURLToPath(import.meta.url ?? new URL("file:///dcc.mjs")));
 const windows=process.platform==='win32';
 const quote=s=>{
   requireDoor(!/[\r\n\0]/.test(s),'Invalid launcher path.');
@@ -25,7 +26,7 @@ export function setup(root,file,node,out,transport,port=1) {
   requireDoor(transport!=='dos' || format!=='DOOR32.SYS','DOS mode requires a serial drop file.');
   const win=windows && transport==='socket';
   const args=win?[join(here,'DCCWIN.EXE'),process.execPath,root,file,String(node)]:
-    [process.execPath,join(here,'dcc.mjs'),transport==='dos'?'watch':'play',root,file,String(node)];
+    [process.execPath,...(isSea()?[]:[join(here,'dcc.mjs')]),transport==='dos'?'watch':'play',root,file,String(node)];
   if (!win && transport!=='dos') args.push(transport);
   const command=args.map(quote).join(' ');
   mkdirSync(out,{mode:0o700});
@@ -52,3 +53,4 @@ export function setup(root,file,node,out,transport,port=1) {
   } else notes.push('Run '+script+' as a redirected binary stdio door. The BBS must handle Telnet itself.');
   save('SETUP.TXT',notes.join('\r\n')+'\r\n');
 }
+

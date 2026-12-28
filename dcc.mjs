@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+import {listener,serve} from './gateway.js';
+import {wizard} from './wizard.js';
+import {refresh} from './feed.js';
+import {writeFileSync} from 'node:fs';
 import { Socket } from 'node:net';
 import { resolve } from 'node:path';
 import { configuration, clientFor, launchDestination, init, enroll, hello, bulletin, requestInvite, acceptInvite } from './board.js';
@@ -9,6 +13,8 @@ import { watchDOS } from './dos.js';
 import { setup } from './setup.js';
 
 const help='DCC external door  |  Node 24\n'+
+  '  wizard NEW-PRIVATE-DIR | enigma PRIVATE-DIR NODE | feed PRIVATE-DIR OUTPUT-DIR\n'+
+  '  gateway PRIVATE-DIR BASE-PORT | ssh PRIVATE-DIR (forced command only)\n'+
   '  node dcc.mjs profiles\n'+
   '  node dcc.mjs request PROFILE PRIVATE-DIR BOARD-ID NEW-REQUEST.json\n'+
   '  node dcc.mjs renew PRIVATE-DIR NEW-REQUEST.json\n'+
@@ -35,7 +41,8 @@ async function connect(settings,input,output,drop,signal,telnet=false) {
 
 async function main([cmd,...args]) {
   if (!cmd || cmd==='help' || cmd==='--help') return console.log(help);
-  const count={profiles:[0],request:[4],renew:[2],accept:[2],init:[4],setup:[4,5,6],enroll:[1],rotate:[1],inspect:[2],doctor:[1],bulletin:[1],watch:[3],play:[3,4],winpipe:[4]};
+  if(cmd==='wizard' && args.length===1) return wizard(args[0]);
+  const count={feed:[2],gateway:[2],ssh:[1],enigma:[2],profiles:[0],request:[4],renew:[2],accept:[2],init:[4],setup:[4,5,6],enroll:[1],rotate:[1],inspect:[2],doctor:[1],bulletin:[1],watch:[3],play:[3,4],winpipe:[4]};
   requireDoor(Object.hasOwn(count,cmd) && count[cmd].includes(args.length),
     'Use node dcc.mjs help for syntax.');
   if (cmd==='profiles') {
@@ -60,6 +67,7 @@ async function main([cmd,...args]) {
     const drop=loadDrop(args[0],number(args[1],65535),{},false);
     return console.log(formatOf(args[0])+' OK   '+drop.cols+'x'+drop.rows+'   account and time fields present');
   }
+  if(cmd==='enigma') return main(['play',args[0],process.env.BBSDEV_DRP,args[1],'stdio']);
   const root=resolve(args[0]);
   if (cmd==='setup') {
     setup(root,resolve(args[1]),number(args[2],65535),resolve(args[3]),args[4],args[5]?number(args[5],9):1);
@@ -70,9 +78,10 @@ async function main([cmd,...args]) {
     return console.log('Credential stored. Run doctor to verify the play grant.');
   }
   const settings=configuration(root);
-  if (cmd==='doctor' || cmd==='bulletin') {
+  if (cmd==='doctor' || cmd==='bulletin' || cmd==='feed') {
     const client=clientFor(settings);
     try {
+      if(cmd==='feed') return await refresh(client,resolve(args[1]));
       if (cmd==='bulletin') return process.stdout.write(await bulletin(client));
       const requested=launchDestination(settings.config,process.env);
       const info=await hello(client);
@@ -81,6 +90,20 @@ async function main([cmd,...args]) {
     } finally {client.close();}
   }
   settings.destination=launchDestination(settings.config,process.env);
+  if(cmd==='gateway'){
+    const port=number(args[1],65533,1024);
+    const {queue,run}=serve(settings,connect);
+    writeFileSync(resolve(root,'issuer.key'),queue.auth,{flag:'wx',mode:0o600});
+    for(const [offset,protocol] of ['issue','rlogin','telnet'].entries())
+      listener(protocol,queue,run).listen(port+offset,'127.0.0.1');
+    return;
+  }
+  if(cmd==='ssh'){
+    const m=/^dcc (\d+) (\d+)$/.exec(process.env.SSH_ORIGINAL_COMMAND||'');
+    requireDoor(m,'Expected a board-issued SSH command.');
+    const {cols,rows,maxMinutes}=settings.config;
+    return connect(settings,process.stdin,process.stdout,{cols,rows,id:number(m[1],9999999999),seconds:Math.min(number(m[2],86400),maxMinutes*60)},new AbortController().signal);
+  }
   const path=resolve(args[1]), node=number(args[2],65535);
   const controller=new AbortController();
   for (const name of ['SIGINT','SIGTERM','SIGHUP']) process.on(name,()=>controller.abort());
@@ -112,7 +135,10 @@ async function main([cmd,...args]) {
   } finally {socket.destroy();}
 }
 
-main(process.argv.slice(2)).catch(error=>{
+import {isSea} from 'node:sea';
+const argv=process.argv.slice(2);
+if(isSea() && /dcc\.mjs$/i.test(argv[0])) argv.shift();
+main(argv).catch(error=>{
   // No raw exceptions, caller fields, terminal traffic, paths or credentials.
   const reason={
     denied:'Board access denied. Ask the owner to check status and the latest pairing.',
@@ -126,3 +152,4 @@ main(process.argv.slice(2)).catch(error=>{
   console.error(error.door ? error.message : reason || 'DCC unavailable. Check the private settings, pairing files and service.');
   process.exitCode=1;
 });
+

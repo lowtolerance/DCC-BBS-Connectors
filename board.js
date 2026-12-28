@@ -22,7 +22,7 @@ function validate(config) {
 }
 
 export function init(root,profile,board,port) {
-  const settings=validate({profile,board,port,alias:false,maxMinutes:60,cols:80,rows:25,encoding:'cp437',telnet:true});
+  const settings=validate({profile,board,port,alias:false,maxMinutes:60,cols:80,rows:25,encoding:profile==='enigma'?'utf8':'cp437',telnet:true});
   mkdirSync(root,{mode:0o700});
   const options={flag:'wx',mode:0o600};
   writeFileSync(join(root,'board.json'),JSON.stringify(settings,null,2)+'\n',options);
@@ -146,3 +146,4 @@ export async function bulletin(client) {
   requireDoor(integer(season,1) && integer(alive) && integer(playing,0,alive),'Invalid game summary.');
   return 'Dungeon Caller Crawl   |   Season '+season+'   |   '+alive+' alive   |   '+playing+' playing\r\n';
 }
+

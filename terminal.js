@@ -100,6 +100,7 @@ export function terminal(input,output,drop,config,{telnet=false,signal,deadline=
   if (input.isTTY) input.setRawMode(true);
   if (output.isTTY) {output.on('resize',ttySize);ttySize();}
   input.on('error',stop).on('end',stop).on('close',stop).on('data',receive);
+  input.resume();
   output.on('error',stop).on('close',stop);
   signal?.addEventListener('abort',stop);
   const active=()=>!signal?.aborted && !closed && Date.now()<deadline;
@@ -145,3 +146,4 @@ export function terminal(input,output,drop,config,{telnet=false,signal,deadline=
     },
   };
 }
+

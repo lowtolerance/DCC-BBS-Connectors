@@ -13,6 +13,8 @@ export const profiles = {
   synchronet: ['Synchronet', 'DOOR32.SYS', 'stdio'],
   wwiv: ['WWIV', 'CHAIN.TXT', 'stdio'],
   ra: ['RemoteAccess', 'DORINFO1.DEF', 'dos'],
+  enigma: ['ENiGMA½','BBSDEV.DRP','stdio'],
+  worldgroup: ['MajorBBS/Worldgroup','DOOR.SYS','stdio'],
   generic: ['Other ANSI hosts', 'DOOR.SYS', 'stdio'],
 };
 
@@ -48,9 +50,9 @@ export function number(value,max,min=1) {
 
 export function formatOf(path) {
   const name=basename(path).toUpperCase();
-  if (['DOOR.SYS','DOOR32.SYS','CHAIN.TXT'].includes(name)) return name;
+  if (['DOOR.SYS','DOOR32.SYS','CHAIN.TXT','BBSDEV.DRP'].includes(name)) return name;
   if (/^DORINFO[0-9A-Z]\.DEF$/.test(name)) return 'DORINFO';
-  throw Object.assign(new Error('Unsupported drop file. Use DOOR.SYS, DOOR32.SYS, CHAIN.TXT or DORINFOx.DEF.'),{door:true});
+  throw Object.assign(new Error('Unsupported drop file. Use BBSDEV.DRP, DOOR.SYS, DOOR32.SYS, CHAIN.TXT or DORINFOx.DEF.'),{door:true});
 }
 
 // Parse one-based lines, including empty fields. Avoid decoding the full file
@@ -67,6 +69,16 @@ export function parseDrop(format,data,{node,account,alias=false,maxMinutes=60,co
     if (match) port=number(match[1],99,0);
   };
   switch (format) {
+    case 'BBSDEV.DRP': {
+      const fields=new TextDecoder('utf-8',{fatal:true}).decode(data).split(/\r?\n/);
+      requireDoor(fields.length>=19 && field(1)==='1.0' && field(2)==='stdio' && !field(3) && field(8)==='Y','Expected ANSI BBSDEV 1.0 stdio.');
+      id=num(5); display=fields[3]; declaredNode=num(18,65535);
+      cols=Math.min(cols,num(6,999,80)); limitRows(7);
+      const until=field(11);
+      requireDoor(!until || /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(until),'Invalid UTC deadline.');
+      seconds=until?Math.floor((Date.parse(until)-Date.now())/1000):maxMinutes*60;
+      break;
+    }
     case 'DOOR.SYS': {
       com(1);
       declaredNode=num(4,65535);
@@ -132,6 +144,7 @@ export function playerFor(drop,config,secret) {
 export function sample(name,node=1) {
   const format=formatOf(name);
   const fields={
+    'BBSDEV.DRP':{1:'1.0',2:'stdio',4:'Nova',5:42,6:80,7:25,8:'Y',9:'N',12:'UTF-8',13:'en-US',14:'DCC lab',15:'Test',16:'Sysop',17:1,18:node,19:'N'},
     'DOOR.SYS':{1:'COM1:',2:38400,3:8,4:node,5:38400,18:1800,19:30,20:'GR',21:25,26:42,36:'Nova',52:0},
     'DOOR32.SYS':{1:0,2:-1,3:38400,4:'DCC lab',5:42,7:'Nova',9:30,10:1,11:node},
     'CHAIN.TXT':{1:42,2:'Nova',9:80,10:25,14:1,15:1,16:1800,21:1,30:'8N1'},
@@ -139,3 +152,4 @@ export function sample(name,node=1) {
   }[format];
   return Array.from({length:Math.max(...Object.keys(fields))},(_,i)=>fields[i+1]??'').join('\r\n')+'\r\n';
 }
+
