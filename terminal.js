@@ -59,13 +59,18 @@ export function terminal(input,output,drop,config,{telnet=false,signal,deadline=
   const screen=new Screen(drop.cols,drop.rows);
   const keys=[];
   let wait,closed=false,cols=drop.cols,rows=drop.rows;
+  // The classic drop file may be 80x25 even when the live caller can rotate.
+  // Hold the last valid grid through a temporary, undersized NAWS report.
+  let colRange=[40,300],rowRange=[14,120];
   const wake=()=>wait?.();
   const stop=()=>{closed=true; wake();};
   const resize=(w,h)=>{
     if (!w || !h) return;
-    if (w<40 || h<14) return;
-    cols=Math.min(config.cols,w);
-    rows=Math.min(config.rows,h);
+    const width=Math.min(config.cols??300,colRange[1],w);
+    const height=Math.min(config.rows??120,rowRange[1],h);
+    if (width<colRange[0] || height<rowRange[0]) return;
+    cols=width;
+    rows=height;
     wake();
   };
   const escapeMs=95;
@@ -100,6 +105,7 @@ export function terminal(input,output,drop,config,{telnet=false,signal,deadline=
   if (input.isTTY) input.setRawMode(true);
   if (output.isTTY) {output.on('resize',ttySize);ttySize();}
   input.on('error',stop).on('end',stop).on('close',stop).on('data',receive);
+  input.resume();
   output.on('error',stop).on('close',stop);
   signal?.addEventListener('abort',stop);
   const active=()=>!signal?.aborted && !closed && Date.now()<deadline;
@@ -114,6 +120,14 @@ export function terminal(input,output,drop,config,{telnet=false,signal,deadline=
     });
   }
   return {
+    notice:lines=>send(Buffer.from('\x1b[0m\x1b[2J\x1b[H'+lines.join('\r\n')+'\r\n','ascii')),
+    negotiated(info) {
+      colRange=info.cols;
+      rowRange=info.rows;
+      // Early NAWS reports can arrive before hello. Older hosts have no compact mode.
+      if (cols<colRange[0] || rows<rowRange[0]) resize(drop.cols,drop.rows);
+      else resize(cols,rows);
+    },
     display, active, get cols(){return cols;}, get rows(){return rows;},
     async next(ms) {
       if (!keys.length && active()) await new Promise(resolve=>{
@@ -145,3 +159,4 @@ export function terminal(input,output,drop,config,{telnet=false,signal,deadline=
     },
   };
 }
+

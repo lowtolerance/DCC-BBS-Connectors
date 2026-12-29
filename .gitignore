@@ -29,6 +29,9 @@ __pycache__/
 [Dd][Oo][Oo][Rr]*.[Ss][Yy][Ss]
 [Dd][Oo][Rr][Ii][Nn][Ff][Oo]*.[Dd][Ee][Ff]
 [Cc][Hh][Aa][Ii][Nn].[Tt][Xx][Tt]
+[Bb][Bb][Ss][Dd][Ee][Vv].[Dd][Rr][Pp]
+[Cc][Aa][Ll][Ll][Ii][Nn][Ff][Oo].[Bb][Bb][Ss]
+[Ss][Ff][Dd][Oo][Oo][Rr][Ss].[Dd][Aa][Tt]
 PLAY.BAT
 PLAY.CMD
 PLAY.sh
@@ -46,3 +49,8 @@ WATCH.sh
 !/examples/wwiv/CHAIN.TXT
 !/examples/ra/DORINFO1.DEF
 !/examples/ra/DCC.ID
+!/examples/worldgroup/DOOR.SYS
+!/examples/pcboard/DOOR.SYS
+!/examples/enigma/BBSDEV.DRP
+!/examples/wildcat/CALLINFO.BBS
+!/examples/spitfire/SFDOORS.DAT

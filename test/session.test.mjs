@@ -249,3 +249,18 @@ test('only canonical audience links are allowed, never on input, sync or reconne
     assert.throws(()=>validate({v:1,lease,...args,destination}));
   }
 });
+
+test('classic hosts keep the last usable size through rotation and cap the recovered grid', async t => {
+  const input=new PassThrough(), output=new PassThrough();
+  const io=terminal(input,output,{...size,seconds:60},{cols:132,rows:43,encoding:'utf8'},{telnet:true});
+  t.after(()=>io.close());
+  const naws=(w,h)=>input.write(Buffer.from([255,250,31,0,w,0,h,255,240]));
+  naws(40,14);
+  io.negotiated({cols:[80,100],rows:[24,36]});
+  assert.deepEqual([io.cols,io.rows],[80,24]);
+  naws(69,18);
+  assert(io.active());
+  assert.deepEqual([io.cols,io.rows],[80,24]);
+  naws(132,43);
+  assert.deepEqual([io.cols,io.rows],[100,36]);
+});

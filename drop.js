@@ -3,7 +3,7 @@
 import { createHmac } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
-import { handle } from './wire/protocol.js';
+import { handle, minCols, minRows } from './wire/protocol.js';
 
 export const profiles = {
   renegade: ['Renegade', 'DOOR.SYS', 'dos'],
@@ -13,6 +13,11 @@ export const profiles = {
   synchronet: ['Synchronet', 'DOOR32.SYS', 'stdio'],
   wwiv: ['WWIV', 'CHAIN.TXT', 'stdio'],
   ra: ['RemoteAccess', 'DORINFO1.DEF', 'dos'],
+  enigma: ['ENiGMA½','BBSDEV.DRP','stdio'],
+  worldgroup: ['MajorBBS/Worldgroup','DOOR.SYS','stdio'],
+  wildcat: ['Wildcat!', 'CALLINFO.BBS', 'dos'],
+  spitfire: ['SpitFire', 'SFDOORS.DAT', 'dos'],
+  pcboard: ['PCBoard', 'DOOR.SYS', 'dos'],
   generic: ['Other ANSI hosts', 'DOOR.SYS', 'stdio'],
 };
 
@@ -48,25 +53,46 @@ export function number(value,max,min=1) {
 
 export function formatOf(path) {
   const name=basename(path).toUpperCase();
-  if (['DOOR.SYS','DOOR32.SYS','CHAIN.TXT'].includes(name)) return name;
+  if (['DOOR.SYS','DOOR32.SYS','CHAIN.TXT','BBSDEV.DRP','CALLINFO.BBS','SFDOORS.DAT'].includes(name)) return name;
   if (/^DORINFO[0-9A-Z]\.DEF$/.test(name)) return 'DORINFO';
-  throw Object.assign(new Error('Unsupported drop file. Use DOOR.SYS, DOOR32.SYS, CHAIN.TXT or DORINFOx.DEF.'),{door:true});
+  throw Object.assign(new Error('Unsupported drop file. Use BBSDEV.DRP, DOOR.SYS, DOOR32.SYS, CHAIN.TXT, CALLINFO.BBS, SFDOORS.DAT or DORINFOx.DEF.'),{door:true});
 }
 
 // Parse one-based lines, including empty fields. Avoid decoding the full file
 // as Unicode on DOS. An alias is optional, never reconstructed from real names.
-export function parseDrop(format,data,{node,account,alias=false,maxMinutes=60,cols=80,rows=25}={}) {
+export function parseDrop(format,data,{node,account,alias=false,maxMinutes=60,cols=80,rows=25,encoding}={}) {
   const lines=data.toString('latin1').replace(/\x1a[\r\n]*$/,'').split(/\r\n?|\n/);
   const field=i=>(lines[i-1]??'').trim();
   const num=(i,max=9999999999,min=1)=>number(field(i),max,min);
   let id,display,seconds,port,fd,declaredNode,mode;
   const ansi=flag=>requireDoor(flag,'Enable ANSI graphics for this door.');
-  const limitRows=i=>{ rows=Math.min(rows,num(i,999,14)); };
+  const minHeight=encoding==='cp437'?24:minRows;
+  const minWidth=encoding==='cp437'?80:minCols;
+  const limitRows=i=>{ rows=Math.min(rows,num(i,999,minHeight)); };
   const com=i=>{
     const match=/^COM(\d{1,2}):?$/i.exec(field(i));
     if (match) port=number(match[1],99,0);
   };
   switch (format) {
+    case 'BBSDEV.DRP': {
+      const fields=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(data).split(/\r?\n/);
+      if (fields.at(-1)==='') fields.pop();
+      requireDoor(fields.length===19 && fields.every((s,i)=>s===s.trim() && !/\p{Cc}/u.test(s) &&
+        (s.length || [2,9,10].includes(i))) && fields[0]==='1.0' && fields[1]==='stdio' &&
+        !fields[2] && fields[7]==='Y' && /^[YN]$/.test(fields[8]) && /^[YN]$/.test(fields[18]),
+        'Expected ANSI BBSDEV 1.0 stdio.');
+      // BBSDEV keys are opaque. Synchronet distinguishes recycled account
+      // numbers by including first-login time. Never split or normalize it.
+      id=fields[4]; display=fields[3]; declaredNode=num(18,65535);
+      cols=Math.min(cols,num(6,65535,minWidth)); rows=Math.min(rows,num(7,65535,minHeight));
+      const charset={'UTF-8':'utf8',IBM437:'cp437'}[field(12).toUpperCase()];
+      requireDoor(charset && (!encoding || charset===encoding),'Match BBSDEV terminal encoding to board.json (UTF-8 or IBM437).');
+      const until=field(11);
+      requireDoor(!until || (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(until) &&
+        Number.isFinite(Date.parse(until)) && new Date(until).toISOString()===until.slice(0,-1)+'.000Z'),'Invalid UTC deadline.');
+      seconds=until?Math.floor((Date.parse(until)-Date.now())/1000):maxMinutes*60;
+      break;
+    }
     case 'DOOR.SYS': {
       com(1);
       declaredNode=num(4,65535);
@@ -86,22 +112,47 @@ export function parseDrop(format,data,{node,account,alias=false,maxMinutes=60,co
       if (mode===2) fd=num(2,0xffffffff,3);
       id=num(5);
       display=field(7);
-      seconds=num(9,999999)*60;
+      // WWIV writes seconds here, even though Revision 1 specifies minutes.
+      seconds=num(9,999999)*(/^WWIV\b/i.test(field(4)) ? 1 : 60);
       ansi(field(10)==='1');
       declaredNode=num(11,65535);
       break;
     case 'CHAIN.TXT':
       id=num(1);
       display=field(2);
-      cols=Math.min(cols,num(9,999,80));
+      cols=Math.min(cols,num(9,999,minWidth));
       limitRows(10);
       ansi(field(14)==='1');
-      seconds=num(16,9999999);
+      // WWIV formats remaining seconds as a padded fixed-point value.
+      // Drop any fractional second, never grant more time than advertised.
+      seconds=number(field(16).replace(/\.\d{1,2}$/, ''),9999999);
       port=num(21,99,0);
+      break;
+    case 'CALLINFO.BBS': {
+      // Wildcat! / WWIV. Fields 1 and 7 may contain a real name and
+      // password. A missing or non-numeric field 8 is never an identity.
+      seconds=num(5,999999)*60;
+      ansi(/^(COLOR|G)$/i.test(field(6)));
+      id=num(8);
+      rows=Math.min(rows,num(23,999,24));
+      requireDoor(/^(LOCAL|REMOTE)$/i.test(field(28)),'Missing CALLINFO connection mode.');
+      port=/^LOCAL$/i.test(field(28)) ? 0 : number(field(29).replace(/^COM(\d+):?$/i,'$1'),99,0);
+      if (field(35)) declaredNode=num(35,65535);
+      break;
+    }
+    case 'SFDOORS.DAT':
+      // SpitFire. A record number and node are usable, the caller's
+      // name, password, phone and location must stay private.
+      id=num(1);
+      port=num(6,99,0);
+      seconds=num(7,999999)*60;
+      ansi(/^T(RUE)?$/i.test(field(10)));
+      declaredNode=num(24,65535);
       break;
     case 'DORINFO':
       com(4);
-      ansi(field(10)==='1');
+      // RBBS and ENiGMA use 2 for ANSI, QuickBBS and RA use 1.
+      ansi(['1','2'].includes(field(10)));
       seconds=num(12,999999)*60;
       // DORINFO has no reliable account ID. The board supplies a sidecar.
       id=number(account,9999999999);
@@ -132,10 +183,14 @@ export function playerFor(drop,config,secret) {
 export function sample(name,node=1) {
   const format=formatOf(name);
   const fields={
+    'BBSDEV.DRP':{1:'1.0',2:'stdio',4:'Nova',5:42,6:80,7:25,8:'Y',9:'N',12:'UTF-8',13:'en-US',14:'DCC lab',15:'Test',16:'Sysop',17:1,18:node,19:'N'},
     'DOOR.SYS':{1:'COM1:',2:38400,3:8,4:node,5:38400,18:1800,19:30,20:'GR',21:25,26:42,36:'Nova',52:0},
     'DOOR32.SYS':{1:0,2:-1,3:38400,4:'DCC lab',5:42,7:'Nova',9:30,10:1,11:node},
     'CHAIN.TXT':{1:42,2:'Nova',9:80,10:25,14:1,15:1,16:1800,21:1,30:'8N1'},
+    'CALLINFO.BBS':{2:3,5:30,6:'COLOR',8:42,23:25,27:'8N1',28:'REMOTE',29:'COM1',31:38400},
+    'SFDOORS.DAT':{1:42,5:38400,6:1,7:30,10:'TRUE',24:node,34:'FALSE'},
     DORINFO:{1:'DCC lab',4:'COM1',5:'38400 BAUD,N,8,1',6:0,10:1,12:30,13:0},
   }[format];
   return Array.from({length:Math.max(...Object.keys(fields))},(_,i)=>fields[i+1]??'').join('\r\n')+'\r\n';
 }
+
