@@ -16,7 +16,7 @@ function validate(config) {
     'Check board.json display settings.');
   requireDoor(Object.hasOwn(profiles,config.profile) && /^[a-z0-9][a-z0-9-]{1,39}$/.test(config.board) &&
     (config.port===null ? boardName(config.board) : integer(config.port,1,65535)) && integer(config.maxMinutes,1,1440) &&
-    integer(config.cols,80,300) && integer(config.rows,24,120) && typeof config.alias==='boolean' &&
+    integer(config.cols,40,300) && integer(config.rows,14,120) && typeof config.alias==='boolean' &&
     typeof config.telnet==='boolean' && ['cp437','utf8'].includes(config.encoding), 'Check board.json settings.');
   return config;
 }

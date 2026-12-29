@@ -14,7 +14,7 @@ export function shape(obj, fields) {
     Object.keys(obj).length===fields.length && fields.every(k=>Object.hasOwn(obj,k)));
 }
 export function size({cols,rows}) {
-  check(integer(cols,80,300) && integer(rows,24,120));
+  check(integer(cols,40,300) && integer(rows,14,120));
 }
 export function key(k) {
   check(k && typeof k.name==='string');

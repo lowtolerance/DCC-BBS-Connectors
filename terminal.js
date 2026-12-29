@@ -63,7 +63,7 @@ export function terminal(input,output,drop,config,{telnet=false,signal,deadline=
   const stop=()=>{closed=true; wake();};
   const resize=(w,h)=>{
     if (!w || !h) return;
-    if (w<80 || h<24) return stop();
+    if (w<40 || h<14) return;
     cols=Math.min(config.cols,w);
     rows=Math.min(config.rows,h);
     wake();

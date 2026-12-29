@@ -61,7 +61,7 @@ export function parseDrop(format,data,{node,account,alias=false,maxMinutes=60,co
   const num=(i,max=9999999999,min=1)=>number(field(i),max,min);
   let id,display,seconds,port,fd,declaredNode,mode;
   const ansi=flag=>requireDoor(flag,'Enable ANSI graphics for this door.');
-  const limitRows=i=>{ rows=Math.min(rows,num(i,999,24)); };
+  const limitRows=i=>{ rows=Math.min(rows,num(i,999,14)); };
   const com=i=>{
     const match=/^COM(\d{1,2}):?$/i.exec(field(i));
     if (match) port=number(match[1],99,0);

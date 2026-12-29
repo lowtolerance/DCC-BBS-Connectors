@@ -28,7 +28,7 @@ test('Telnet preserves escaped bytes and decodes a fragmented window size', () =
   assert.deepEqual(sizes, [[132, 43]]);
 });
 
-test('split arrows, CR pairs and CP437 pass through the terminal while undersized windows end the call', async t => {
+test('split arrows, CR pairs and CP437 pass through the terminal while rotation preserves the call', async t => {
   const input = new PassThrough(), output = new PassThrough();
   const io = terminal(input, output, {...size, seconds: 60}, {cols: 100, rows: 40, encoding: 'cp437'}, {telnet: true});
   t.after(() => io.close());
@@ -40,7 +40,12 @@ test('split arrows, CR pairs and CP437 pass through the terminal while undersize
   assert.deepEqual(await io.next(1), {name: 'char', ch: 'é'});
   assert.deepEqual([io.cols, io.rows], [100, 40]);
   input.write(Buffer.from([255, 250, 31, 0, 79, 0, 24, 255, 240]));
-  assert.equal(io.active(), false);
+  assert.deepEqual([io.cols, io.rows], [79, 24]);
+  for (const [w,h] of [[40,14],[39,13],[80,25]]) {
+    input.write(Buffer.from([255,250,31,0,w,0,h,255,240]));
+    assert.equal(io.active(), true);
+    assert.deepEqual([io.cols,io.rows], w===39 ? [40,14] : [w,h]);
+  }
 });
 
 test('only keys survive fragmented terminal replies, interleaved Telnet and CP437', async t => {
