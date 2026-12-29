@@ -1,6 +1,6 @@
 # TAF terminal modules
 
-These eleven files come from the [Textmode Application Framework 1.6 development branch](https://github.com/lowtolerance/TAF/tree/dd8a16bb451b0b8e035a9365b43f0c8289023933/src/term) at commit `dd8a16bb451b0b8e035a9365b43f0c8289023933`.
+These eleven files come from the [Textmode Application Framework 1.6 development branch](https://github.com/lowtolerance/TAF/tree/958577ca3b911411df097be8f82315b2847000cf/src/term) at commit `958577ca3b911411df097be8f82315b2847000cf`.
 
 The door uses TAF for ANSI rendering, CP437 encoding, keyboard input, terminal reply framing and character widths. Bundling just the terminal modules lets a sysop install the door without downloading a package at runtime.
 
