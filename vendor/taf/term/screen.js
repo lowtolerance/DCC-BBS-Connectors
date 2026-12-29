@@ -4,7 +4,8 @@
 
 import { setCell, glyphWidth } from './cell.js';
 import { measure } from './measure.js';
-import { sgr, sameColor, colorSgr } from './caps.js';
+import { sgr, sameColor, colorSgr, PALETTE16 } from './caps.js';
+import { indexedRGB } from './palette.js';
 import { charWidth, strWidth } from './width.js';
 
 export const DEFAULT = -1;
@@ -21,6 +22,49 @@ export const lerpColor = (a, b, t) => {
   const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
   return rgb(ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t);
 };
+
+// A terminal font, not ANSI, owns the exact outlines. Prefer an explicit
+// cell background for solid color and equivalent lower/right or smaller
+// foreground masks for partial tiles. Never change the application's grid.
+// The classic path deliberately keeps its original CP437 glyph bytes.
+const complements = new Map(Object.entries({
+  '▀':'▄','▌':'▐','▛':'▗','▜':'▖','▙':'▝','▟':'▘','▞':'▚',
+}));
+const quadrants = ' ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█';
+function coverage(code, glyph) {
+  const mask=quadrants.indexOf(glyph);
+  if (mask>0) return ((mask&1)+((mask>>1)&1)+((mask>>2)&1)+((mask>>3)&1))/4;
+  if (code>=0x2581 && code<=0x2588) return (code-0x2580)/8;
+  if (code>=0x2589 && code<=0x258f) return (0x2590-code)/8;
+  if (code>=0x2591 && code<=0x2593) return (code-0x2590)/4;
+  if (code===0x2594 || code===0x2595) return 1/8;
+  // Unicode sextants omit the left/right/full masks, which already exist.
+  if (code>=0x1fb00 && code<=0x1fb3b) {
+    let bits=code-0x1fb00+1;
+    if (bits>=21) bits++;
+    if (bits>=42) bits++;
+    let n=0; for (;bits;bits>>=1) n+=bits&1;
+    return n/6;
+  }
+  return 0;
+}
+function blendTile(fg,bg,part) {
+  fg=indexedRGB(fg,PALETTE16); bg=indexedRGB(bg,PALETTE16);
+  const mix=shift=>Math.round(((fg>>shift)&255)*part+((bg>>shift)&255)*(1-part));
+  return rgb(mix(16),mix(8),mix(0));
+}
+// Only the explicitly selected solid fallback changes line-art glyphs or
+// averages subcell colors. Normal rendering never turns a box into ASCII.
+function asciiLine(code) {
+  if (code===0x2571) return '/';
+  if (code===0x2572) return '\\';
+  if (code===0x2573) return 'X';
+  if ([0x2500,0x2501,0x2504,0x2505,0x2508,0x2509,0x254c,0x254d,0x2550,
+       0x2574,0x2576,0x2578,0x257a,0x257c,0x257e].includes(code)) return '-';
+  if ([0x2502,0x2503,0x2506,0x2507,0x250a,0x250b,0x254e,0x254f,0x2551,
+       0x2575,0x2577,0x2579,0x257b,0x257d,0x257f].includes(code)) return '|';
+  return '+';
+}
 
 export class Screen {
   constructor(cols = 80, rows = 25) {
@@ -148,6 +192,10 @@ export class Screen {
   render(caps) {
     let out = '\x1b[?25l';
     const { cols, rows } = this;
+    const art = caps.encoding==='utf8' && !caps.boldBright ? caps.cellArt ?? 'balanced' : 'native';
+    const profile = [caps.encoding,caps.color,!!caps.boldBright,!!caps.avoidLastCell,art].join('/');
+    // A new projection must not compare against the previous wire colors.
+    if (this.renderProfile!==profile) { this.renderProfile=profile; this.invalidate(); }
     if (this.needsClear) {
       out += '\x1b[0m\x1b[2J';
       this.pch.fill(' ');
@@ -169,13 +217,33 @@ export class Screen {
         const i = y * cols + x;
         // A saved or externally supplied grid can contain orphan continuations.
         // Diff those as spaces so the terminal clears any previous content.
-        const glyph = this.ch[i] === '' && (x === 0 || glyphWidth(this.ch[i-1],true) !== 2)
+        let glyph = this.ch[i] === '' && (x === 0 || glyphWidth(this.ch[i-1],true) !== 2)
           ? ' ' : this.ch[i];
+        let fg=this.fg[i], bg=this.bg[i];
+        const at=this.at[i];
+        if (art!=='native') {
+          const code=glyph.codePointAt(0);
+          if (art==='solid' && code>=0x2500 && code<=0x257f && glyph.length===1)
+            glyph=asciiLine(code);
+          // Attributes and semantic default colors are intentionally not
+          // rewritten, since reverse, underline, dim etc. may change meaning.
+          if (!at && fg>=0 && (glyph.length===1 && code>=0x2580 && code<=0x259f ||
+              glyph.length===2 && code>=0x1fb00 && code<=0x1fb3b)) {
+            if (glyph==='█') { glyph=' '; bg=fg; }
+            else if (bg>=0 && sameColor(fg,bg,caps)) { glyph=' '; }
+            else if (bg>=0 && art==='solid') {
+              const part=coverage(code,glyph);
+              if (part) { bg=blendTile(fg,bg,part); glyph=' '; }
+            } else if (bg>=0 && complements.has(glyph)) {
+              glyph=complements.get(glyph); const swap=fg;fg=bg;bg=swap;
+            }
+          }
+        }
         if (
           glyph === this.pch[i] &&
-          this.at[i] === this.pat[i] &&
-          (this.fg[i] === this.pfg[i] || sameColor(this.fg[i], this.pfg[i], caps, tol) || (glyph === ' ' && !(this.at[i] & 40))) &&
-          (this.bg[i] === this.pbg[i] || sameColor(this.bg[i], this.pbg[i], caps, tol))
+          at === this.pat[i] &&
+          (fg === this.pfg[i] || sameColor(fg, this.pfg[i], caps, tol) || (glyph === ' ' && !(at & 40))) &&
+          (bg === this.pbg[i] || sameColor(bg, this.pbg[i], caps, tol))
         ) continue;
         // Writing the bottom-right cell scrolls some classic terminals.
         if (caps.avoidLastCell && x === cols - 1 && y === rows - 1) continue;
@@ -188,7 +256,6 @@ export class Screen {
           // a short hop along the same row is cheaper as "cursor forward"
           out += cy === y && cx >= 0 && x > cx ? (x - cx === 1 ? '\x1b[C' : `\x1b[${x - cx}C`) : `\x1b[${y + 1};${x + 1}H`;
         }
-        const fg = this.fg[i], bg = this.bg[i], at = this.at[i];
         if (at !== sAt || sFg === null || (boldBright && !sameColor(fg, sFg, caps))) {
           // attributes changed (or bold-is-bright, where a color change can mean a bold change): full reset
           out += sgr(fg, bg, at, caps);

@@ -82,7 +82,15 @@ export function classicColor(c) {
 function nearest256(c) {
   const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
   const q = (v) => (v < 48 ? 0 : v < 115 ? 1 : Math.min(5, Math.floor((v - 35) / 40)));
-  return 16 + 36 * q(r) + 6 * q(g) + q(b);
+  const ri=q(r), gi=q(g), bi=q(b), cube=16+36*ri+6*gi+bi;
+  // The 24-step gray ramp is part of the xterm 256-color palette, too.
+  // Compare actual palette RGB values rather than forcing neutral and
+  // low-saturation colors onto the sparser 6x6x6 cube.
+  const levels=[0,95,135,175,215,255];
+  const distance=(pr,pg,pb)=>2*(r-pr)**2+4*(g-pg)**2+3*(b-pb)**2;
+  const gray=Math.max(0,Math.min(23,Math.round(((2*r+4*g+3*b)/9-8)/10)));
+  const v=8+10*gray;
+  return distance(v,v,v)<distance(levels[ri],levels[gi],levels[bi]) ? 232+gray : cube;
 }
 
 /**
