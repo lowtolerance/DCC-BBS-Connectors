@@ -66,7 +66,35 @@ function asciiLine(code) {
   return '+';
 }
 
+// A tight store loop is faster than generic Array.fill for dense glyph grids.
+function blankGlyphs(glyphs) {
+  for (let i = 0; i < glyphs.length; i++) glyphs[i] = ' ';
+}
+
+const frontPlanes = Symbol();
+
 export class Screen {
+  // Frame transports and offscreen surfaces may never diff a terminal frame.
+  // Preserve the public, enumerable front planes, including reads before the
+  // first render. Keep each plane's backing store independent of every other.
+  static #plane(name, create) {
+    return {
+      enumerable: true, configurable: true,
+      get() {
+        const front = this[frontPlanes];
+        if (!Object.hasOwn(front, name)) front[name] = create(front.size);
+        return front[name];
+      },
+      set(value) { this[frontPlanes][name] = value; },
+    };
+  }
+  static #planes = {
+    pch: Screen.#plane('pch', n => new Array(n).fill(null)),
+    pfg: Screen.#plane('pfg', n => new Int32Array(n)),
+    pbg: Screen.#plane('pbg', n => new Int32Array(n)),
+    pat: Screen.#plane('pat', n => new Uint8Array(n)),
+  };
+
   constructor(cols = 80, rows = 25) {
     this.resize(cols, rows);
   }
@@ -80,18 +108,19 @@ export class Screen {
     this.fg = new Int32Array(n).fill(DEFAULT);
     this.bg = new Int32Array(n).fill(DEFAULT);
     this.at = new Uint8Array(n);
-    // front buffer (what the client currently shows)
-    this.pch = new Array(n).fill(null);
-    this.pfg = new Int32Array(n);
-    this.pbg = new Int32Array(n);
-    this.pat = new Uint8Array(n);
+    // A proxy must be able to forward plane access. A subclass can also
+    // replace an accessor with a class field after super() returns.
+    if (!this[frontPlanes]) Object.defineProperty(this, frontPlanes, {writable:true});
+    if (!this[frontPlanes] || this.constructor !== Screen) Object.defineProperties(this, Screen.#planes);
+    this[frontPlanes] = { size: n };
     this.needsClear = true;
     this.cursor = { x: 0, y: 0, visible: false };
   }
 
   /** Copy of the back buffer, to put a screen back after an interruption. */
   snapshot() {
-    return { cols: this.cols, rows: this.rows, ch: [...this.ch], fg: this.fg.slice(), bg: this.bg.slice(), at: this.at.slice() };
+    return { cols: this.cols, rows: this.rows, ch: [...this.ch],
+      fg: new Int32Array(this.fg), bg: new Int32Array(this.bg), at: new Uint8Array(this.at) };
   }
   restore(s) {
     if (s.cols !== this.cols || s.rows !== this.rows) return; // resized meanwhile: the app redraws anyway
@@ -145,10 +174,7 @@ export class Screen {
     // Keep partial fills and custom cell writers on the normal path.
     if (ch === ' ' && x === 0 && y === 0 && w === this.cols && h === this.rows &&
         this.set === Screen.prototype.set) {
-      // The glyph buffer is a dense JS array. A simple store loop avoids
-      // generic Array.fill overhead here. Colors and attributes are typed.
-      const glyphs = this.ch;
-      for (let i = 0; i < glyphs.length; i++) glyphs[i] = ' ';
+      blankGlyphs(this.ch);
       this.fg.fill(fg);
       this.bg.fill(bg);
       this.at.fill(at);
@@ -191,17 +217,17 @@ export class Screen {
   /** Diff back buffer against front buffer and return the escape string. */
   render(caps) {
     let out = '\x1b[?25l';
-    const { cols, rows } = this;
+    const { cols, rows, pch, pfg, pbg, pat } = this;
     const art = caps.encoding==='utf8' && !caps.boldBright ? caps.cellArt ?? 'balanced' : 'native';
     const profile = [caps.encoding,caps.color,!!caps.boldBright,!!caps.avoidLastCell,art].join('/');
     // A new projection must not compare against the previous wire colors.
     if (this.renderProfile!==profile) { this.renderProfile=profile; this.invalidate(); }
     if (this.needsClear) {
       out += '\x1b[0m\x1b[2J';
-      this.pch.fill(' ');
-      this.pfg.fill(DEFAULT);
-      this.pbg.fill(DEFAULT);
-      this.pat.fill(0);
+      blankGlyphs(pch);
+      pfg.fill(DEFAULT);
+      pbg.fill(DEFAULT);
+      pat.fill(0);
       this.needsClear = false;
       this.sentCursor = null;
     }
@@ -240,16 +266,16 @@ export class Screen {
           }
         }
         if (
-          glyph === this.pch[i] &&
-          at === this.pat[i] &&
-          (fg === this.pfg[i] || sameColor(fg, this.pfg[i], caps, tol) || (glyph === ' ' && !(at & 40))) &&
-          (bg === this.pbg[i] || sameColor(bg, this.pbg[i], caps, tol))
+          glyph === pch[i] &&
+          at === pat[i] &&
+          (fg === pfg[i] || sameColor(fg, pfg[i], caps, tol) || (glyph === ' ' && !(at & 40))) &&
+          (bg === pbg[i] || sameColor(bg, pbg[i], caps, tol))
         ) continue;
         // Writing the bottom-right cell scrolls some classic terminals.
         if (caps.avoidLastCell && x === cols - 1 && y === rows - 1) continue;
         if (glyph === '' && utf8) {
           // right half of a wide char: the terminal fills it when the left half is drawn
-          this.pch[i] = ''; this.pfg[i] = this.fg[i]; this.pbg[i] = this.bg[i]; this.pat[i] = this.at[i];
+          pch[i] = ''; pfg[i] = this.fg[i]; pbg[i] = this.bg[i]; pat[i] = this.at[i];
           continue;
         }
         if (cx !== x || cy !== y) {
@@ -271,16 +297,16 @@ export class Screen {
         if (!utf8 && glyph.length>1)
           out += measure(glyph,{width:'grapheme',encoding:'cp437'})[0].display;
         else out += glyph === '' ? ' ' : glyph;
-        this.pch[i] = glyph;
-        this.pfg[i] = fg;
-        this.pbg[i] = bg;
-        this.pat[i] = at;
+        pch[i] = glyph;
+        pfg[i] = fg;
+        pbg[i] = bg;
+        pat[i] = at;
         const pair = x+1<cols && this.ch[i+1]==='';
         cx = x + (utf8 && (charWidth(glyph)===2 || pair && glyphWidth(glyph,true)===2) ? 2 : 1);
         if (utf8 && cx === x + 2 && x + 1 < cols) {
           // we just painted the continuation cell too; keep the front buffer in sync
           const j = i + 1;
-          this.pch[j] = this.ch[j]; this.pfg[j] = this.fg[j]; this.pbg[j] = this.bg[j]; this.pat[j] = this.at[j];
+          pch[j] = this.ch[j]; pfg[j] = this.fg[j]; pbg[j] = this.bg[j]; pat[j] = this.at[j];
         }
         cy = y;
         if (cx >= cols) cx = -1;
